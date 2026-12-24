@@ -36,6 +36,9 @@ internal sealed class CurrentShopTracker
 	/// <summary>本店是否已经触发战斗（防止并发网络动作重复开战）。</summary>
 	public bool CombatTriggered { get; set; }
 
+	/// <summary>本地是否正在播放一次偷窃骰子动画（防止连点叠加弹出确认框）。</summary>
+	public bool StealAnimationInProgress { get; set; }
+
 	public bool Matches(int act, MapCoord? coord)
 	{
 		return coord is MapCoord c && ActIndex == act && Col == c.col && Row == c.row;

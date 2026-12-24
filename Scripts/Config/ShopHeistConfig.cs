@@ -50,6 +50,15 @@ public sealed class ShopHeistConfig
 	public int UncommonPotionStealChance { get; set; } = 60;
 	public int RarePotionStealChance { get; set; } = 40;
 
+	/// <summary>启用原生风格 D100 骰子滚动动画。</summary>
+	public bool EnableDiceAnimation { get; set; } = true;
+
+	/// <summary>极速骰子动画模式（大幅缩短滚动与停留时间）。</summary>
+	public bool FastDiceAnimation { get; set; } = false;
+
+	/// <summary>联机时队友偷窃也在屏幕顶部显示紧凑骰子播报（触发开战时必定显示）。</summary>
+	public bool ShowTeammateDiceOverlay { get; set; } = true;
+
 	/// <summary>原版气泡显示时长（秒）。</summary>
 	public double BubbleDurationSeconds { get; set; } = 2.6;
 }

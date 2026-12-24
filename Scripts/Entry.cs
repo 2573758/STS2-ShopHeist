@@ -3,6 +3,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using ShopHeist.Config;
+using ShopHeist.Localization;
 using ShopHeist.Rob;
 using ShopHeist.State;
 using ShopHeist.Steal;
@@ -10,7 +11,7 @@ using ShopHeist.Steal;
 namespace ShopHeist;
 
 /// <summary>
-/// Mod 入口：注册 Harmony 补丁、RitsuLib 单局/全局持久化数据、ModSettings 配置页与联机网络动作。
+/// Mod 入口：注册 Harmony 补丁、RitsuLib 本地化表、单局/全局持久化数据、ModSettings 配置页与联机网络动作。
 /// </summary>
 [ModInitializer(nameof(Init))]
 public static class Entry
@@ -24,6 +25,9 @@ public static class Entry
 		harmony.PatchAll(typeof(Entry).Assembly);
 
 		ScriptManagerBridge.LookupScriptsInAssembly(typeof(Entry).Assembly);
+
+		// 先加载内嵌多语言表，让后续 ModSettings 面板直接使用 ModSettingsText.I18N
+		ShopHeistText.Register();
 
 		try
 		{

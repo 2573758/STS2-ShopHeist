@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Rooms;
@@ -43,10 +44,9 @@ public sealed class StealAttemptPayload
 
 /// <summary>
 /// 偷窃联机托管网络动作：
-/// - 全端按确定性骰子（1~100）判定成败，绝不产生联机分歧；
-/// - 成功：窃贼端无偿拿走商品（禁快递员补货），本店连偷次数 +1；
-/// - 第 1 次失手（且金币足够交罚款）：扣除罚款并存入本店罚款池，原版气泡警告全队；
-/// - 累计达到失手阈值（默认 2 次）或交不起罚款：立刻触发全队商人战斗，把罚款池和目标商品放入战斗奖励！
+/// 1. 同步确定性计算骰子结果并立刻提交状态变更（不阻塞动作队列，且任何端都零分歧）；
+/// 2. 播放原生风格 D100 尖塔黄铜骰子动画（本地全屏居中 / 队友顶部紧凑播报 / 触发战斗全员高亮演出）；
+/// 3. 落地瞬间精准同步原版音效、屏幕震动、槽位抖动与罚款/拿货/进战流程。
 /// </summary>
 internal static class StealNetAction
 {
@@ -69,17 +69,19 @@ internal static class StealNetAction
 		return RitsuLibManagedNetActions.Request(runManager, Descriptor, payload);
 	}
 
-	public static async Task ExecuteLocalFallbackAsync(Player localPlayer, StealAttemptPayload payload)
+	public static Task ExecuteLocalFallbackAsync(Player localPlayer, StealAttemptPayload payload)
 	{
-		await ExecuteCoreAsync(localPlayer, payload);
+		ExecuteCore(localPlayer, payload);
+		return Task.CompletedTask;
 	}
 
 	private static Task ExecuteAsync(RitsuLibManagedNetActionContext<StealAttemptPayload> context)
 	{
-		return ExecuteCoreAsync(context.Player, context.Message);
+		ExecuteCore(context.Player, context.Message);
+		return Task.CompletedTask;
 	}
 
-	private static async Task ExecuteCoreAsync(Player thief, StealAttemptPayload payload)
+	private static void ExecuteCore(Player thief, StealAttemptPayload payload)
 	{
 		RunManager? runManager = RunManager.Instance;
 		RunState? state = runManager?.DebugOnlyGetState();
@@ -105,6 +107,7 @@ internal static class StealNetAction
 			return;
 		}
 
+		// ---- 阶段 1：全端同步确定性判定与状态入账（不 await 动画，确保网络队列永不阻塞/分歧） ----
 		tracker.StealAttemptSequence++;
 		int chance = Math.Clamp(payload.SuccessChancePercent, 1, 99);
 		int roll = StealOddsCalculator.RollDeterministicD100(
@@ -117,6 +120,7 @@ internal static class StealNetAction
 			payload.ModelId);
 
 		bool success = roll <= chance;
+		bool isLocalThief = LocalContext.IsMe(thief);
 		string thiefName = thief.Character.Title.GetFormattedText();
 
 		Log.Info($"[{Entry.ModId}] 偷窃判定：玩家={thiefName}({thief.NetId}) 物品={payload.ItemDisplayName} 骰子={roll}/{chance} 成功={success}");
@@ -124,84 +128,203 @@ internal static class StealNetAction
 		if (success)
 		{
 			tracker.SuccessfulSteals++;
-			await HandleStealSuccessAsync(thief, payload, roll, chance);
+			var visual = new StealDiceVisualRequest(
+				ActorName: thiefName,
+				ItemName: payload.ItemDisplayName,
+				FinalRoll: roll,
+				TargetChance: chance,
+				Verdict: DiceVerdictKind.Success,
+				VerdictHeadline: ShopHeistText.DiceSuccessHeadline(),
+				VerdictSubline: ShopHeistText.DiceSuccessSubline(roll, chance, payload.ItemDisplayName),
+				CompactCoopMode: !isLocalThief);
+
+			TaskHelper.RunSafely(PlayStealSuccessSequenceAsync(tracker, thief, thiefName, isLocalThief, payload, roll, chance, visual));
 			return;
 		}
 
-		await HandleStealFailureAsync(runManager, state, tracker, thief, thiefName, payload, roll, chance);
+		ShopHeistConfig cfg = ShopHeistSettings.Current;
+		int threshold = Math.Max(1, cfg.StealFailuresBeforeCombat);
+		int fine = StealOddsCalculator.CalculateFineGold(payload.OriginalCost);
+
+		tracker.FailedSteals++;
+		int failedNow = tracker.FailedSteals;
+		bool reachedCombatThreshold = failedNow >= threshold;
+		bool canAffordFine = thief.Gold >= fine;
+
+		if (!reachedCombatThreshold && canAffordFine)
+		{
+			// 罚款同步记入没收金库；实际扣钱与音效紧贴骰子落地瞬间执行
+			tracker.AddFine(thief.NetId, fine);
+			var visual = new StealDiceVisualRequest(
+				ActorName: thiefName,
+				ItemName: payload.ItemDisplayName,
+				FinalRoll: roll,
+				TargetChance: chance,
+				Verdict: DiceVerdictKind.Fined,
+				VerdictHeadline: ShopHeistText.DiceFinedHeadline(fine),
+				VerdictSubline: ShopHeistText.DiceFinedSubline(roll, chance, failedNow, threshold),
+				CompactCoopMode: !isLocalThief);
+
+			TaskHelper.RunSafely(PlayStealFinedSequenceAsync(tracker, thief, thiefName, isLocalThief, fine, failedNow, threshold, roll, chance, visual));
+			return;
+		}
+
+		// 达到失手阈值（默认第 2 次）或交不起罚款 → 立刻锁定战斗标志并关闭一切旧弹窗，
+		// 播放完戏剧性骰子演出与商人狂笑后再切入战斗房，让全队都能看清翻车瞬间！
+		tracker.CombatTriggered = true;
+		tracker.RobVote = null;
+		NativePopupHelper.CloseActiveModPopup();
+
+		bool brokeTrigger = !canAffordFine && !reachedCombatThreshold;
+		var combatVisual = new StealDiceVisualRequest(
+			ActorName: thiefName,
+			ItemName: payload.ItemDisplayName,
+			FinalRoll: roll,
+			TargetChance: chance,
+			Verdict: DiceVerdictKind.CombatTriggered,
+			VerdictHeadline: brokeTrigger
+				? ShopHeistText.DiceCombatBrokeHeadline()
+				: ShopHeistText.DiceCombatEscalatedHeadline(),
+			VerdictSubline: brokeTrigger
+				? ShopHeistText.DiceCombatBrokeSubline(roll, chance, fine)
+				: ShopHeistText.DiceCombatEscalatedSubline(roll, chance, failedNow, threshold, payload.ItemDisplayName),
+			CompactCoopMode: false); // 全队进战：所有人居中观看高燃翻车结算！
+
+		TaskHelper.RunSafely(PlayStealCombatSequenceAsync(
+			runManager, state, tracker, thief, thiefName, payload, fine, failedNow, threshold, brokeTrigger, combatVisual));
 	}
 
-	private static async Task HandleStealSuccessAsync(Player thief, StealAttemptPayload payload, int roll, int chance)
+	private static async Task PlayStealSuccessSequenceAsync(
+		CurrentShopTracker tracker,
+		Player thief,
+		string thiefName,
+		bool isLocalThief,
+		StealAttemptPayload payload,
+		int roll,
+		int chance,
+		StealDiceVisualRequest visual)
 	{
-		if (LocalContext.IsMe(thief))
+		if (isLocalThief)
 		{
-			MerchantEntry? entry = StealService.ResolveLocalEntry(payload);
-			MerchantInventory? inventory = StealService.GetLocalInventory();
-			if (entry != null && entry.IsStocked && inventory != null)
+			tracker.StealAnimationInProgress = true;
+		}
+
+		try
+		{
+			await NStealDiceOverlay.PlayAsync(visual);
+
+			if (isLocalThief)
 			{
-				ShopSessionState.SuppressRefillForSteal = true;
-				try
+				MerchantEntry? entry = StealService.ResolveLocalEntry(payload);
+				MerchantInventory? inventory = StealService.GetLocalInventory();
+				if (entry != null && entry.IsStocked && inventory != null)
 				{
-					await entry.OnTryPurchaseWrapper(inventory, ignoreCost: true);
+					ShopSessionState.SuppressRefillForSteal = true;
+					try
+					{
+						await entry.OnTryPurchaseWrapper(inventory, ignoreCost: true);
+					}
+					finally
+					{
+						ShopSessionState.SuppressRefillForSteal = false;
+					}
 				}
-				finally
-				{
-					ShopSessionState.SuppressRefillForSteal = false;
-				}
+
+				NativeFeedbackHelper.PlayStealSuccess();
+				NativeBubbleHelper.ShowMerchantBubble(
+					ShopHeistText.StealSuccessSelfBubble(payload.ItemDisplayName, roll, chance));
+			}
+			else
+			{
+				NativeBubbleHelper.ShowMerchantBubble(
+					ShopHeistText.StealSuccessTeammateBubble(thiefName));
+			}
+		}
+		finally
+		{
+			if (isLocalThief)
+			{
+				tracker.StealAnimationInProgress = false;
+			}
+		}
+	}
+
+	private static async Task PlayStealFinedSequenceAsync(
+		CurrentShopTracker tracker,
+		Player thief,
+		string thiefName,
+		bool isLocalThief,
+		int fine,
+		int failedNow,
+		int threshold,
+		int roll,
+		int chance,
+		StealDiceVisualRequest visual)
+	{
+		if (isLocalThief)
+		{
+			tracker.StealAnimationInProgress = true;
+		}
+
+		bool goldDeducted = false;
+		try
+		{
+			await NStealDiceOverlay.PlayAsync(visual);
+			await PlayerCmd.LoseGold(fine, thief, GoldLossType.Lost);
+			goldDeducted = true;
+
+			if (isLocalThief)
+			{
+				NativeFeedbackHelper.ShakeSlotOnFail(StealService.GetLastTargetedSlot());
 			}
 
 			NativeBubbleHelper.ShowMerchantBubble(
-				ShopHeistText.StealSuccessSelfBubble(payload.ItemDisplayName, roll, chance));
+				ShopHeistText.StealFailFinedBubble(thiefName, fine, failedNow, threshold, roll, chance));
 		}
-		else
+		finally
 		{
-			string thiefName = thief.Character.Title.GetFormattedText();
-			NativeBubbleHelper.ShowMerchantBubble(
-				ShopHeistText.StealSuccessTeammateBubble(thiefName));
+			// 兜底保证即使中途发生意外关闭，罚款也绝不会漏扣导致联机不同步
+			if (!goldDeducted)
+			{
+				await PlayerCmd.LoseGold(fine, thief, GoldLossType.Lost);
+			}
+
+			if (isLocalThief)
+			{
+				tracker.StealAnimationInProgress = false;
+			}
 		}
 	}
 
-	private static async Task HandleStealFailureAsync(
+	private static async Task PlayStealCombatSequenceAsync(
 		RunManager runManager,
 		RunState state,
 		CurrentShopTracker tracker,
 		Player thief,
 		string thiefName,
 		StealAttemptPayload payload,
-		int roll,
-		int chance)
+		int fine,
+		int failedNow,
+		int threshold,
+		bool brokeTrigger,
+		StealDiceVisualRequest visual)
 	{
-		ShopHeistConfig cfg = ShopHeistSettings.Current;
-		int threshold = Math.Max(1, cfg.StealFailuresBeforeCombat);
-		int fine = StealOddsCalculator.CalculateFineGold(payload.OriginalCost);
-
-		tracker.FailedSteals++;
-
-		bool reachedCombatThreshold = tracker.FailedSteals >= threshold;
-		bool canAffordFine = thief.Gold >= fine;
-
-		// 未达战斗阈值 且 金币足够交罚款 → 扣除罚款并记入本店罚款池，警告全队
-		if (!reachedCombatThreshold && canAffordFine)
+		tracker.StealAnimationInProgress = true;
+		try
 		{
-			await PlayerCmd.LoseGold(fine, thief, GoldLossType.Lost);
-			tracker.AddFine(thief.NetId, fine);
+			await NStealDiceOverlay.PlayAsync(visual);
 
-			NativeBubbleHelper.ShowMerchantBubble(
-				ShopHeistText.StealFailFinedBubble(thiefName, fine, tracker.FailedSteals, threshold, roll, chance));
-			return;
+			string angryLine = brokeTrigger
+				? ShopHeistText.StealFailBrokeCombatBubble(thiefName, fine)
+				: ShopHeistText.StealFailEscalatedCombatBubble(thiefName, failedNow, threshold);
+
+			NativeBubbleHelper.ShowMerchantBubble(angryLine);
+			await Task.Delay(350);
 		}
-
-		// 达到失手阈值（默认第 2 次）或 交不起罚款 → 商人彻底翻脸，全队进入战斗！
-		tracker.CombatTriggered = true;
-		tracker.RobVote = null;
-
-		string angryLine = !canAffordFine && !reachedCombatThreshold
-			? ShopHeistText.StealFailBrokeCombatBubble(thiefName, fine)
-			: ShopHeistText.StealFailEscalatedCombatBubble(thiefName, tracker.FailedSteals, threshold);
-
-		NativeBubbleHelper.ShowMerchantBubble(angryLine);
-		NativePopupHelper.CloseActiveModPopup();
-
-		ShopCombatLauncher.LaunchStealCaughtCombat(runManager, state, tracker, thief, payload);
+		finally
+		{
+			tracker.StealAnimationInProgress = false;
+			ShopCombatLauncher.LaunchStealCaughtCombat(runManager, state, tracker, thief, payload);
+		}
 	}
 }

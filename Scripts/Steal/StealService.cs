@@ -20,6 +20,17 @@ namespace ShopHeist.Steal;
 /// </summary>
 internal static class StealService
 {
+	private static WeakReference<NMerchantSlot>? _lastTargetedSlot;
+
+	public static NMerchantSlot? GetLastTargetedSlot()
+	{
+		if (_lastTargetedSlot != null && _lastTargetedSlot.TryGetTarget(out NMerchantSlot? slot))
+		{
+			return slot;
+		}
+		return null;
+	}
+
 	public static bool CanStealEntry(MerchantEntry? entry, RunState? state)
 	{
 		if (!ShopHeistSettings.Current.EnableStealing)
@@ -49,7 +60,7 @@ internal static class StealService
 		}
 
 		CurrentShopTracker tracker = ShopSessionState.GetOrCreateShopTracker(state);
-		return !tracker.CombatTriggered;
+		return !tracker.CombatTriggered && !tracker.StealAnimationInProgress;
 	}
 
 	/// <summary>右键商品槽位后打开原生样式确认窗，显示成功率、失手次数与罚款规则。</summary>
@@ -77,6 +88,9 @@ internal static class StealService
 		{
 			return;
 		}
+
+		_lastTargetedSlot = new WeakReference<NMerchantSlot>(slot);
+		NativeFeedbackHelper.PointMerchantHandAt(slot);
 
 		CurrentShopTracker tracker = ShopSessionState.GetOrCreateShopTracker(state);
 		int fine = StealOddsCalculator.CalculateFineGold(payload.OriginalCost);

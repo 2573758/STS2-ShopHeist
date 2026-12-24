@@ -34,6 +34,11 @@
 		<ModsOutDir Condition="'$(ModsOutDir)' == ''">$(Sts2Dir)/mods</ModsOutDir>
 	</PropertyGroup>
 
+	<!-- 将多语言 JSON 直接嵌入 DLL，由 RitsuLib I18N 原生按游戏语言自动加载，无需额外 .pck -->
+	<ItemGroup>
+		<EmbeddedResource Include="Localization/*.json" LogicalName="ShopHeist.Localization.%(Filename)%(Extension)" />
+	</ItemGroup>
+
 	<ItemGroup>
 		<Reference Include="sts2">
 			<HintPath>$(Sts2DataDir)/sts2.dll</HintPath>

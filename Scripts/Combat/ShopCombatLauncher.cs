@@ -72,7 +72,7 @@ internal static class ShopCombatLauncher
 		}
 
 		// 2) 把触发战斗的那件遗物 / 卡牌 / 药水作为战利品奖励放进窃贼的奖励列表
-		Reward? stolenItemReward = BuildStolenItemReward(payload, thief);
+		Reward? stolenItemReward = BuildStolenItemReward(state, payload, thief);
 		if (stolenItemReward != null)
 		{
 			combatRoom.AddExtraReward(thief, stolenItemReward);
@@ -84,7 +84,7 @@ internal static class ShopCombatLauncher
 		TaskHelper.RunSafely(runManager.EnterRoomWithoutExitingCurrentRoom(combatRoom, fadeToBlack: true));
 	}
 
-	private static Reward? BuildStolenItemReward(StealAttemptPayload payload, Player thief)
+	private static Reward? BuildStolenItemReward(RunState state, StealAttemptPayload payload, Player thief)
 	{
 		if (string.IsNullOrWhiteSpace(payload.ModelId))
 		{
@@ -114,8 +114,8 @@ internal static class ShopCombatLauncher
 						return null;
 					}
 
-					CardModel mutableCard = canonical.ToMutable();
-					// v0.114/v0.115 起 CardModel.UpgradeInternal 签名变更，统一走公共 API CardCmd.Upgrade
+					// 使用 RunState.CreateCard 绑定 Owner 并触发 AfterCreated()，确保 CardCmd.Upgrade 与奖励拾取完全安全
+					CardModel mutableCard = state.CreateCard(canonical, thief);
 					for (int i = 0; i < payload.UpgradeLevel && mutableCard.IsUpgradable; i++)
 					{
 						CardCmd.Upgrade(mutableCard, CardPreviewStyle.None);

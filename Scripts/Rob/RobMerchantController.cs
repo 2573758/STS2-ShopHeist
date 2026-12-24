@@ -79,15 +79,17 @@ internal static class RobMerchantController
 
 		if (_pokeCount < threshold)
 		{
-			// 第 1 次左键开店不打扰正常逛店；从第 2 次开始或右键戳商人立刻给出原版气泡警告
+			// 第 1 次左键开店不打扰正常逛店；从第 2 次开始或右键戳商人立刻给出原版气泡 + 原生音效 + 弹跳反馈
 			if (suppressShopOpenBubbleIfThreshold || _pokeCount >= 2)
 			{
+				NativeFeedbackHelper.PlayMerchantPoke(_pokeCount, threshold);
 				string warning = ShopHeistText.GetMerchantPokeWarning(_pokeCount - 1);
 				NativeBubbleHelper.ShowMerchantBubble(warning);
 			}
 			return;
 		}
 
+		NativeFeedbackHelper.PlayMerchantPoke(threshold, threshold);
 		_pokeCount = 0;
 		OpenRobConfirmPopup(state);
 	}

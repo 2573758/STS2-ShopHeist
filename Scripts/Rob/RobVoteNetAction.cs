@@ -167,6 +167,7 @@ internal static class RobVoteNetAction
 		tracker.CombatTriggered = true;
 		tracker.RobVote = null;
 		NativePopupHelper.CloseActiveModPopup();
+		NativeFeedbackHelper.PlayMerchantEnraged();
 		NativeBubbleHelper.ShowMerchantBubble(ShopHeistText.RobStartCombatBubble());
 
 		Log.Info($"[{Entry.ModId}] 全员同意直接抢劫，进入商人战斗");

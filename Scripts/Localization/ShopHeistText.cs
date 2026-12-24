@@ -1,76 +1,91 @@
-using System.Reflection;
-using Godot;
-using MegaCrit.Sts2.Core.Localization;
+using System.Globalization;
+using MegaCrit.Sts2.Core.Logging;
+using STS2RitsuLib;
+using STS2RitsuLib.Utils;
 
 namespace ShopHeist.Localization;
 
 /// <summary>
-/// 集中管理中英文游戏内文本与商人气泡台词，自动跟随游戏语言（简体/繁体中文 & 英文）。
-/// 文案中使用原版 Godot BBCode 高亮标签（[gold]、[red]、[green]），与塔 2 原生 UI 风格一致。
+/// 接入 RitsuLib 原生 <see cref="I18N"/> 本地化系统（内嵌 <c>Localization/zhs.json</c>、<c>zht.json</c>、<c>eng.json</c>），
+/// 自动跟随游戏语言切换且无需 .pck 文件。
 /// </summary>
 internal static class ShopHeistText
 {
-	private static readonly string[] PokeWarningsZh =
-	{
-		"嘿！买东西看货架，别戳我！",
-		"再戳一下试试？我这儿可不卖脾气！",
-		"你眼神不太对劲啊……想干嘛？",
-		"最后警告一次！再碰我，今天谁也别想好好走出这间店！"
-	};
+	private static I18N? _i18n;
 
-	private static readonly string[] PokeWarningsEn =
-	{
-		"Hey! Browse the rug, stop poking me!",
-		"Poke me one more time and see what happens!",
-		"I don't like that look in your eyes...",
-		"Last warning! Touch me again and nobody walks out peacefully!"
-	};
+	public static I18N? Table => _i18n;
 
-	public static bool IsChinese()
+	public static void Register()
 	{
+		if (_i18n != null)
+		{
+			return;
+		}
+
 		try
 		{
-			object? locManager = LocManager.Instance;
-			if (locManager != null)
-			{
-				PropertyInfo? langProp = locManager.GetType().GetProperty("Language");
-				if (langProp?.GetValue(locManager) is string lang && !string.IsNullOrEmpty(lang))
-				{
-					return lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-				}
-			}
+			_i18n = RitsuLibFramework.CreateModLocalization(
+				modId: Entry.ModId,
+				instanceName: "ui",
+				resourceFolders: new[] { "ShopHeist.Localization" },
+				resourceAssembly: typeof(Entry).Assembly);
+			Log.Info($"[{Entry.ModId}] RitsuLib 原生嵌入式本地化表已加载（zhs / zht / eng）");
+		}
+		catch (Exception e)
+		{
+			Log.Warn($"[{Entry.ModId}] 初始化 RitsuLib I18N 失败，将使用内建回退文本: {e.Message}");
+		}
+	}
+
+	public static string Get(string key, string fallback)
+	{
+		if (_i18n == null)
+		{
+			return fallback;
+		}
+
+		try
+		{
+			return _i18n.Get(key, fallback);
 		}
 		catch
 		{
-			// 忽略，回退到 Godot TranslationServer
+			return fallback;
 		}
-
-		string locale = TranslationServer.GetLocale() ?? string.Empty;
-		return locale.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 	}
 
-	public static string StealHoverTipTitle() => IsChinese() ? "偷窃" : "Steal";
+	private static string Format(string key, string fallbackTemplate, params object[] args)
+	{
+		string template = Get(key, fallbackTemplate);
+		try
+		{
+			return string.Format(CultureInfo.InvariantCulture, template, args);
+		}
+		catch
+		{
+			return string.Format(CultureInfo.InvariantCulture, fallbackTemplate, args);
+		}
+	}
+
+	public static string StealHoverTipTitle() => Get("steal.tip.title", "偷窃");
 
 	public static string StealHoverTipBody(int chance, int fine, int failedCount, int threshold)
 	{
-		if (IsChinese())
-		{
-			string riskLine = (failedCount + 1) >= threshold
-				? $"[red]再次失手将立刻触发全队商人战斗！[/red]"
-				: $"首次失手罚款 [gold]{fine}[/gold] 金（钱不够直接开打），本店累计失手 [gold]{failedCount}/{threshold}[/gold] 次触发战斗。";
+		string riskLine = (failedCount + 1) >= threshold
+			? Get("steal.tip.risk_combat", "[red]再次失手将立刻触发全队商人战斗！[/red]")
+			: Format(
+				"steal.tip.risk_fine",
+				"首次失手罚款 [gold]{0}[/gold] 金（钱不够直接开打），本店累计失手 [gold]{1}/{2}[/gold] 次触发战斗。",
+				fine, failedCount, threshold);
 
-			return $"[gold]右键[/gold]掷骰子偷取（[green]{chance}%[/green] 成功率）。\n{riskLine}\n按住 [gold]Shift + 右键[/gold] 可保留原版预览。";
-		}
-
-		string enRisk = (failedCount + 1) >= threshold
-			? "[red]Another failure will immediately start combat for the whole party![/red]"
-			: $"First failure fines [gold]{fine}[/gold] Gold (not enough gold triggers combat). Failures here: [gold]{failedCount}/{threshold}[/gold].";
-
-		return $"[gold]Right-click[/gold] to roll dice and steal ([green]{chance}%[/green] chance).\n{enRisk}\nHold [gold]Shift + Right-click[/gold] for vanilla preview.";
+		return Format(
+			"steal.tip.body",
+			"[gold]右键[/gold]掷骰子偷取（[green]{0}%[/green] 成功率）。\n{1}\n按住 [gold]Shift + 右键[/gold] 可保留原版预览。",
+			chance, riskLine);
 	}
 
 	public static string StealConfirmTitle(string itemName) =>
-		IsChinese() ? $"偷取【{itemName}】？" : $"Steal [{itemName}]?";
+		Format("steal.confirm.title", "偷取【{0}】？", itemName);
 
 	public static string StealConfirmBody(
 		string itemName,
@@ -81,121 +96,113 @@ internal static class ShopHeistText
 		bool willTriggerCombatOnFail,
 		int currentFinePool)
 	{
-		if (IsChinese())
-		{
-			string failDesc = willTriggerCombatOnFail
-				? "[red]若本次失手，商人将彻底翻脸，全队立即进入战斗！[/red]\n打赢后可把罚款与该商品作为战斗奖励拿走，并直接离开本节点。"
-				: $"若本次失手，你将被罚款 [gold]{fine}[/gold] 金（记入本店罚款池，累计失手 [gold]{failedCount + 1}/{threshold}[/gold]）。";
+		string failDesc = willTriggerCombatOnFail
+			? Get(
+				"steal.confirm.fail_combat",
+				"[red]若本次失手，商人将彻底翻脸，全队立即进入战斗！[/red]\n打赢后可把罚款与该商品作为战斗奖励拿走，并直接离开本节点。")
+			: Format(
+				"steal.confirm.fail_fine",
+				"若本次失手，你将被罚款 [gold]{0}[/gold] 金（记入本店罚款池，累计失手 [gold]{1}/{2}[/gold]）。",
+				fine, failedCount + 1, threshold);
 
-			string poolLine = currentFinePool > 0
-				? $"\n当前本店已被商人没收：[gold]{currentFinePool}[/gold] 金。"
-				: string.Empty;
-
-			return $"目标：[gold]{itemName}[/gold]\n当前偷窃成功率：[green]{chance}%[/green]\n\n{failDesc}{poolLine}";
-		}
-
-		string enFail = willTriggerCombatOnFail
-			? "[red]Failing this roll will trigger Merchant combat for the whole party![/red]\nWinning grants all fined gold + this item as combat rewards, then leaves the shop."
-			: $"Failing fines you [gold]{fine}[/gold] Gold (stored in the shop fine pool; strikes [gold]{failedCount + 1}/{threshold}[/gold]).";
-
-		string enPool = currentFinePool > 0
-			? $"\nGold currently confiscated here: [gold]{currentFinePool}[/gold]."
+		string poolLine = currentFinePool > 0
+			? Format("steal.confirm.fine_pool", "\n当前本店已被商人没收：[gold]{0}[/gold] 金。", currentFinePool)
 			: string.Empty;
 
-		return $"Target: [gold]{itemName}[/gold]\nSteal Chance: [green]{chance}%[/green]\n\n{enFail}{enPool}";
+		return Format(
+			"steal.confirm.body",
+			"目标：[gold]{0}[/gold]\n当前偷窃成功率：[green]{1}%[/green]\n\n{2}{3}",
+			itemName, chance, failDesc, poolLine);
 	}
 
+	public static string DiceSuccessHeadline() => Get("dice.verdict.success", "顺手牵羊，得手！");
+
+	public static string DiceSuccessSubline(int roll, int chance, string itemName) =>
+		Format("dice.verdict.success_sub", "掷出 {0} ≤ {1}，免费拿走【{2}】", roll, chance, itemName);
+
+	public static string DiceFinedHeadline(int fine) =>
+		Format("dice.verdict.fined", "失手被抓！罚款 -{0} 金", fine);
+
+	public static string DiceFinedSubline(int roll, int chance, int failedCount, int threshold) =>
+		Format("dice.verdict.fined_sub", "掷出 {0} > {1}，本店失手 {2}/{3}（打赢商人可夺回罚款）", roll, chance, failedCount, threshold);
+
+	public static string DiceCombatEscalatedHeadline() =>
+		Get("dice.verdict.combat_escalated", "商人暴怒！全队迎战！");
+
+	public static string DiceCombatEscalatedSubline(int roll, int chance, int failedCount, int threshold, string itemName) =>
+		Format("dice.verdict.combat_escalated_sub", "掷出 {0} > {1}，累计失手 {2}/{3}，战利品含罚款与【{4}】", roll, chance, failedCount, threshold, itemName);
+
+	public static string DiceCombatBrokeHeadline() =>
+		Get("dice.verdict.combat_broke", "交不起罚款！全队迎战！");
+
+	public static string DiceCombatBrokeSubline(int roll, int chance, int fine) =>
+		Format("dice.verdict.combat_broke_sub", "掷出 {0} > {1}，无力支付 {2} 金罚款，商人抄家伙了！", roll, chance, fine);
+
 	public static string StealSuccessSelfBubble(string itemName, int roll, int chance) =>
-		IsChinese()
-			? $"（骰子 {roll}≤{chance}，顺手牵羊成功！拿走了 {itemName}）……咦，刚才是不是少了一件货？"
-			: $"(Rolled {roll}≤{chance}, stole {itemName}!) ...Huh? Was something just missing from my rug?";
+		Format("bubble.steal.success_self", "（骰子 {0}≤{1}，得手！拿走了 {2}）……咦，刚才是不是少了一件货？", roll, chance, itemName);
 
 	public static string StealSuccessTeammateBubble(string thiefName) =>
-		IsChinese()
-			? $"咦？{thiefName}，你刚才手往哪儿伸呢……？算了，大概是我眼花了。"
-			: $"Hey {thiefName}, what were your hands doing just now...? Must be my imagination.";
+		Format("bubble.steal.success_teammate", "咦？{0}，你刚才手往哪儿伸呢……？算了，大概是我眼花了。", thiefName);
 
 	public static string StealFailFinedBubble(string thiefName, int fine, int failedCount, int threshold, int roll, int chance) =>
-		IsChinese()
-			? $"抓到你了，{thiefName}！（骰子 {roll}>{chance}）罚款 {fine} 金！再敢动歪脑筋我就不客气了！（失手 {failedCount}/{threshold}）"
-			: $"Caught you red-handed, {thiefName}! (Rolled {roll}>{chance}) Pay a {fine} Gold fine! Try that again and you'll regret it! ({failedCount}/{threshold})";
+		Format("bubble.steal.fail_fined", "抓到你了，{0}！（骰子 {1}>{2}）罚款 {3} 金！再敢动歪脑筋我就不客气了！（失手 {4}/{5}）", thiefName, roll, chance, fine, failedCount, threshold);
 
 	public static string StealFailBrokeCombatBubble(string thiefName, int fine) =>
-		IsChinese()
-			? $"{thiefName}，连 {fine} 金罚款都交不起还敢来偷东西？！今天你们一个都别想跑！"
-			: $"{thiefName}, can't even pay the {fine} Gold fine after stealing?! Nobody leaves in one piece!";
+		Format("bubble.steal.fail_broke", "{0}，连 {1} 金罚款都交不起还敢来偷东西？！今天你们一个都别想跑！", thiefName, fine);
 
 	public static string StealFailEscalatedCombatBubble(string thiefName, int failedCount, int threshold) =>
-		IsChinese()
-			? $"够了！{thiefName}，你们果然是一伙的！（失手 {failedCount}/{threshold}）抄家伙吧！"
-			: $"Enough! {thiefName}, you're all in on this together! ({failedCount}/{threshold}) Let's settle this!";
+		Format("bubble.steal.fail_escalated", "够了！{0}，你们果然是一伙的！（失手 {1}/{2}）抄家伙吧！", thiefName, failedCount, threshold);
 
 	public static string GetMerchantPokeWarning(int index)
 	{
-		string[] lines = IsChinese() ? PokeWarningsZh : PokeWarningsEn;
-		int clamped = Math.Clamp(index, 0, lines.Length - 1);
-		return lines[clamped];
+		int clamped = Math.Clamp(index, 0, 3);
+		string fallback = clamped switch
+		{
+			0 => "嘿！买东西看货架，别戳我！",
+			1 => "再戳一下试试？我这儿可不卖脾气！",
+			2 => "你眼神不太对劲啊……想干嘛？",
+			_ => "最后警告一次！再碰我，今天谁也别想好好走出这间店！"
+		};
+		return Get($"bubble.poke.{clamped}", fallback);
 	}
 
-	public static string RobConfirmTitle() => IsChinese() ? "抢劫商人？" : "Rob the Merchant?";
+	public static string RobConfirmTitle() => Get("rob.confirm.title", "抢劫商人？");
 
 	public static string RobConfirmBody(bool isCoop, int actNumber)
 	{
-		if (IsChinese())
-		{
-			string coopNote = isCoop
-				? "\n[gold]联机模式[/gold]：确认后将向所有队友发起投票，全员同意后同步开战。"
-				: string.Empty;
-
-			return $"确定要直接抢劫商人吗？\n\n• 获胜后返回本店，[green]所有商品变为 0 金[/green]（不补货）。\n• [red]第 {actNumber} 层后续商店将不再有商人营业[/red]（进入下一层后恢复）。{coopNote}";
-		}
-
-		string enCoop = isCoop
-			? "\n[gold]Co-op Mode[/gold]: Confirming starts a party vote. Combat begins once everyone agrees."
+		string coopNote = isCoop
+			? Get("rob.confirm.coop_note", "\n[gold]联机模式[/gold]：确认后将向所有队友发起投票，全员同意后同步开战。")
 			: string.Empty;
 
-		return $"Rob the Merchant directly?\n\n• Victory returns you here with [green]all items at 0 Gold[/green] (no restocks).\n• [red]No merchants will appear in remaining Act {actNumber} shops[/red] (resets next Act).{enCoop}";
+		return Format(
+			"rob.confirm.body",
+			"确定要直接抢劫商人吗？\n\n• 获胜后返回本店，[green]所有商品变为 0 金[/green]（不补货）。\n• [red]第 {0} 层后续商店将不再有商人营业[/red]（进入下一层后恢复）。{1}",
+			actNumber, coopNote);
 	}
 
-	public static string RobTeammateVoteTitle() => IsChinese() ? "队友提议抢劫商人" : "Party Robbery Vote";
+	public static string RobTeammateVoteTitle() => Get("rob.vote.title", "队友提议抢劫商人");
 
-	public static string RobTeammateVoteBody(string proposerName, int approved, int total)
-	{
-		if (IsChinese())
-		{
-			return $"队友 [gold]{proposerName}[/gold] 提议直接抢劫商店！（当前同意：{approved}/{total}）\n\n获胜后全队各自货架 [green]0 元任拿[/green]，但[red]本层后续商店不再有商人[/red]。\n是否同意开抢？";
-		}
-
-		return $"[gold]{proposerName}[/gold] wants to rob the Merchant! (Agreed: {approved}/{total})\n\nVictory makes everyone's shop [green]0 Gold[/green], but [red]no merchants will appear for the rest of this Act[/red].\nJoin the heist?";
-	}
+	public static string RobTeammateVoteBody(string proposerName, int approved, int total) =>
+		Format(
+			"rob.vote.body",
+			"队友 [gold]{0}[/gold] 提议直接抢劫商店！（当前同意：{1}/{2}）\n\n获胜后全队各自货架 [green]0 元任拿[/green]，但[red]本层后续商店不再有商人[/red]。\n是否同意开抢？",
+			proposerName, approved, total);
 
 	public static string RobVoteWaitingBubble(int approved, int total) =>
-		IsChinese()
-			? $"哼，在商量什么呢？（等待队友同意抢劫：{approved}/{total}）"
-			: $"Hmph, whispering over there? (Waiting for party robbery vote: {approved}/{total})";
+		Format("bubble.rob.waiting", "哼，在商量什么呢？（等待队友同意抢劫：{0}/{1}）", approved, total);
 
 	public static string RobVoteRejectedBubble(string rejectorName) =>
-		IsChinese()
-			? $"算你们识相！（{rejectorName} 取消了抢劫提议）"
-			: $"Smart choice! ({rejectorName} declined the robbery vote)";
+		Format("bubble.rob.rejected", "算你们识相！（{0} 取消了抢劫提议）", rejectorName);
 
 	public static string RobCancelledSelfBubble() =>
-		IsChinese()
-			? "哼，我就知道你只是开玩笑的。"
-			: "Hmph, I figured you were just joking.";
+		Get("bubble.rob.cancelled", "哼，我就知道你只是开玩笑的。");
 
 	public static string RobStartCombatBubble() =>
-		IsChinese()
-			? "想白拿我的货？先过我这一关！"
-			: "Want my wares for free? Over my dead body!";
+		Get("bubble.rob.start", "想白拿我的货？先过我这一关！");
 
 	public static string FreeShopEnteredBubble() =>
-		IsChinese()
-			? "商人已经逃走了……货架上的东西现在全归你了（0 金）。"
-			: "The Merchant fled... Everything left on the rug is yours for 0 Gold.";
+		Get("bubble.rob.free_shop", "商人已经逃走了……货架上的东西现在全归你了（0 金）。");
 
 	public static string ActAlreadyRobbedBubble() =>
-		IsChinese()
-			? "空荡荡的地毯上留着一张纸条：「听说有人在这层抢店，我先溜了。下层再见！——商人」"
-			: "A note sits on the empty rug: 'Heard someone robbed a shop in this Act. Closing early—see you next Act! - Merchant'";
+		Get("bubble.rob.act_robbed", "空荡荡的地毯上留着一张纸条：「听说有人在这层抢店，我先溜了。下层再见！——商人」");
 }
