@@ -3,13 +3,12 @@
 		<TargetFramework>net9.0</TargetFramework>
 		<ImplicitUsings>true</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<AssemblyName>ShopHeist</AssemblyName>
 		<RootNamespace>ShopHeist</RootNamespace>
 		<DefaultItemExcludes>packages/**;dist/**</DefaultItemExcludes>
 	</PropertyGroup>
 
-	<!-- 自动解析游戏与 RitsuLib 路径，也支持通过 Directory.Build.props 或 -p:Sts2Dir=... / -p:RitsuLibDir=... 覆盖 -->
+	<!-- 自动解析游戏（目标 v0.115.0）与 RitsuLib 路径；也支持通过 Directory.Build.props 或 -p:Sts2Dir=... / -p:RitsuLibDir=... 覆盖 -->
 	<PropertyGroup>
 		<Sts2Dir Condition="'$(Sts2Dir)' == ''">$(STS2_DIR)</Sts2Dir>
 		<Sts2Dir Condition="'$(Sts2Dir)' == '' and Exists('C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64\sts2.dll')">C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2Dir>
@@ -24,10 +23,12 @@
 		<Sts2DataDir Condition="'$(Sts2DataDir)' == '' and Exists('$(Sts2Dir)/data_sts2_macos_arm64/sts2.dll')">$(Sts2Dir)/data_sts2_macos_arm64</Sts2DataDir>
 		<Sts2DataDir Condition="'$(Sts2DataDir)' == ''">$(Sts2Dir)/data_sts2_windows_x86_64</Sts2DataDir>
 
-		<!-- RitsuLib 路径：优先环境变量 / Directory.Build.props，默认尝试 Steam 创意工坊 3747602295 -->
+		<!-- RitsuLib 在 STS2 0.115.0 上官方加载 0.114.0 ABI 兼容基线（compat/0.114.0）；若未来新增 compat/0.115.0 也会自动优先识别 -->
 		<RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(RITSULIB_DIR)</RitsuLibDir>
+		<RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.115.0/STS2-RitsuLib.dll')">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.115.0</RitsuLibDir>
+		<RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.114.0/STS2-RitsuLib.dll')">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.114.0</RitsuLibDir>
 		<RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2Dir)/../../workshop/content/2868840/3747602295/STS2-RitsuLib.dll')">$(Sts2Dir)/../../workshop/content/2868840/3747602295</RitsuLibDir>
-		<RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.113.0</RitsuLibDir>
+		<RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.114.0</RitsuLibDir>
 
 		<!-- 构建完成后自动复制到游戏 mods 目录；也可以用 -p:ModsOutDir=... 指定到 dist 文件夹 -->
 		<ModsOutDir Condition="'$(ModsOutDir)' == ''">$(Sts2Dir)/mods</ModsOutDir>

@@ -47,8 +47,9 @@
 
 ### 前置环境
 - [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
-- 已安装《杀戮尖塔 2》（v0.113.0+）
-- Steam 创意工坊已订阅并安装 **STS2-RitsuLib**（`3747602295`）
+- 已安装《杀戮尖塔 2》**v0.115.0**（public-beta 0.115.0+）
+- Steam 创意工坊已订阅并安装 **STS2-RitsuLib**（`3747602295`，`v0.6.26+`；注：RitsuLib 在 0.115.0 上官方加载 `compat/0.114.0` ABI 兼容基线，本工程 `.csproj` 已自动适配）
+- 代码完全遵循 Mega Crit 0.115.0 创意工坊安全规范（纯托管 C#、无 `unsafe` / 无 P/Invoke / 无动态代码生成 / 无直接全局磁盘访问）
 
 ### 编译步骤
 1. 克隆本仓库：

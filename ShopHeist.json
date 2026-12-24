@@ -4,13 +4,13 @@
 	"author": "2573758",
 	"description": "联机友好的商店偷窃与抢劫 Mod：右键商品掷骰子偷取（首次失手罚款，累计两次失手或交不起罚款则全队开打，胜利后将罚款与目标商品作为战斗奖励并直接离开节点）；频繁点击商人触发原生确认/联机投票直接抢劫（胜利后本店 0 元，本层后续商店不再出现商人）。",
 	"version": "0.1.0",
-	"min_game_version": "0.113.0",
+	"min_game_version": "0.115.0",
 	"has_pck": false,
 	"has_dll": true,
 	"dependencies": [
 		{
 			"id": "STS2-RitsuLib",
-			"min_version": "0.6.10"
+			"min_version": "0.6.26"
 		}
 	],
 	"affects_gameplay": true

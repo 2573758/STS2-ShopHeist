@@ -1,8 +1,10 @@
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -113,10 +115,10 @@ internal static class ShopCombatLauncher
 					}
 
 					CardModel mutableCard = canonical.ToMutable();
-					for (int i = 0; i < payload.UpgradeLevel; i++)
+					// v0.114/v0.115 起 CardModel.UpgradeInternal 签名变更，统一走公共 API CardCmd.Upgrade
+					for (int i = 0; i < payload.UpgradeLevel && mutableCard.IsUpgradable; i++)
 					{
-						mutableCard.UpgradeInternal();
-						mutableCard.FinalizeUpgradeInternal();
+						CardCmd.Upgrade(mutableCard, CardPreviewStyle.None);
 					}
 
 					return new CardReward(new[] { mutableCard }, CardCreationSource.Other, thief);
