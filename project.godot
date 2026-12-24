@@ -1,0 +1,13 @@
+; Engine configuration file.
+; Minimal Godot 4.5 project file for STS2 C# mod building.
+
+config_version=5
+
+[application]
+
+config/name="ShopHeist"
+config/features=PackedStringArray("4.5", "C#", "Forward Plus")
+
+[dotnet]
+
+project/assembly_name="ShopHeist"

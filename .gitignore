@@ -1,0 +1,12 @@
+bin/
+obj/
+.godot/
+.vs/
+.idea/
+*.user
+*.suo
+Directory.Build.props
+dist/
+*.dll
+*.pdb
+*.pck
