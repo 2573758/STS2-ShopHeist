@@ -95,6 +95,18 @@ internal static class ShopHeistSettings
 					"enable_dice_animation",
 					Text("settings.enable_dice_animation", "启用原生风格 D100 骰子动画"),
 					Bind(c => c.EnableDiceAnimation, (c, v) => c.EnableDiceAnimation = v))
+				.AddChoice(
+					"dice_style",
+					Text("settings.dice_style", "骰子动画样式"),
+					ModSettingsBindings.WithDefault(
+						ModSettingsBindings.Global(Entry.ModId, DataKey, c => c.DiceStyle, (c, v) => c.DiceStyle = v),
+						() => ShopHeistConfig.DiceStyle3DD20),
+					new ModSettingsChoiceOption<string>[]
+					{
+						new(ShopHeistConfig.DiceStyle3DD20, Text("settings.dice_style.d20_3d", "3D 圣物二十面骰")),
+						new(ShopHeistConfig.DiceStyle3DD10Pair, Text("settings.dice_style.d10x2_3d", "3D 双百分骰 (D10×2)")),
+						new(ShopHeistConfig.DiceStyleClassic2D, Text("settings.dice_style.classic_2d", "2D 黄铜圣物骰"))
+					})
 				.AddToggle(
 					"fast_dice_animation",
 					Text("settings.fast_dice_animation", "极速骰子模式（缩短滚动时间）"),

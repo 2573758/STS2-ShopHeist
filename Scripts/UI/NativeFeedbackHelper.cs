@@ -25,6 +25,11 @@ internal static class NativeFeedbackHelper
 
 	public static void PlayDiceTick() => TryPlaySfx(SfxUiHover);
 
+	public static void PlayDieBounce(float strength)
+	{
+		TryPlaySfx(strength >= 0.75f ? SfxUiClick : SfxUiHover);
+	}
+
 	public static void PlayDiceLock() => TryPlaySfx(SfxUiClick);
 
 	public static void PlayStealSuccess()

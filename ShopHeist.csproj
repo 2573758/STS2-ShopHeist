@@ -2,6 +2,7 @@
 	<PropertyGroup>
 		<TargetFramework>net9.0</TargetFramework>
 		<ImplicitUsings>true</ImplicitUsings>
+		<LangVersion>13.0</LangVersion>
 		<Nullable>enable</Nullable>
 		<AssemblyName>ShopHeist</AssemblyName>
 		<RootNamespace>ShopHeist</RootNamespace>

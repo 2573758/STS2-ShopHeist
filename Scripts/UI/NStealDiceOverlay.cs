@@ -6,6 +6,8 @@ using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using ShopHeist.Config;
+using ShopHeist.Localization;
+using static ShopHeist.UI.SpireMath3D;
 
 namespace ShopHeist.UI;
 
@@ -29,43 +31,44 @@ internal sealed record StealDiceVisualRequest(
 	bool CompactCoopMode);
 
 /// <summary>
-/// 100% 贴合《杀戮尖塔 2》本体视觉语言的 D100 尖塔黄铜圣物骰子动画浮层（纯矢量绘制，无需 .pck）：
-/// - 自动克隆当前场景里原版 <see cref="MegaLabel"/> 的字体与描边，保持与塔 2 原生 UI 完全一致；
-/// - 4 阶段演出：弹性入场 → 指数减速滚动 + 概率进度条游标 + 原版 tick 音效 → 差值 ≤5 时触发极限悬念停顿 → 结算爆发（光环/粒子/音效/震屏）；
-/// - 联机时支持紧凑顶部播报模式（<c>CompactCoopMode</c>），队友偷窃不遮挡本地逛店，但一旦触发开战则全屏高亮演出；
-/// - 落地后点击屏幕可跳过剩余停留时间。
+/// 暗黑奇幻圣物风格的 3D / 2D 骰子演出浮层：
+/// - 默认渲染双层倒角黄铜 × 黑曜石 3D 二十面骰或 3D 双百分骰（十位先落、个位定生死），也可在设置里切换回 2D 经典版；
+/// - 完整物理侧抛轨迹 + 三段衰减弹跳 + 地毯扬尘 + 原生 FMOD 撞击/金币/狂笑音效 + 落地旋转金币与金翠星火；
+/// - 落地后左键点击屏幕即可快进关闭，不拖慢刷图节奏。
 /// </summary>
 public partial class NStealDiceOverlay : Control
 {
-	private const float FullDurationNormal = 1.15f;
-	private const float FullDurationFast = 0.62f;
-	private const float HoldDurationNormal = 0.85f;
-	private const float HoldDurationFast = 0.45f;
-
-	private static readonly Color PanelBg = new("161A22EE");
-	private const float PanelRadius = 14f;
+	private const float HoldDurationNormal = 0.95f;
+	private const float HoldDurationFast = 0.48f;
 
 	private StealDiceVisualRequest _request = null!;
-	private TaskCompletionSource<bool> _completion = new();
+	private readonly TaskCompletionSource<bool> _completion = new();
 
 	private ColorRect? _backdrop;
-	private PanelContainer? _cardFrame;
+	private Control? _stageHost;
 	private SpireDieCanvas? _dieCanvas;
-	private Label? _headerLabel;
-	private Label? _targetLabel;
-	private Label? _verdictLabel;
-	private Label? _sublineLabel;
 
-	private float _rollDuration;
+	private string _style = ShopHeistConfig.DiceStyle3DD20;
+	private bool _fastMode;
 	private float _holdDuration;
+
+	private readonly List<DieRenderBody> _dice = new();
 	private float _elapsed;
-	private int _lastTickBucket = -1;
-	private int _displayedNumber = 50;
+	private float _postSettleElapsed;
+	private float _needleValue = 50f;
+	private float _needleVel;
+	private float _glintSweep = -0.6f;
+
+	// Classic 2D 跳字状态
+	private float _classicRollDuration = 1.15f;
+	private int _classicLastBucket = -1;
+	private int _classicDisplayedNumber = 50;
 	private bool _nearMissSuspense;
+
 	private bool _settled;
 	private bool _closing;
 
-	/// <summary>播放一次完整的骰子掷骰动画，结算落地并返回（或被玩家点击快进）。</summary>
+	/// <summary>播放一次完整的 3D/2D 骰子抛掷动画，结算落地后返回（或被玩家点击快进）。</summary>
 	public static Task PlayAsync(StealDiceVisualRequest request)
 	{
 		ShopHeistConfig cfg = ShopHeistSettings.Current;
@@ -89,8 +92,10 @@ public partial class NStealDiceOverlay : Control
 		{
 			Name = "ShopHeistDiceOverlay",
 			_request = request,
-			_rollDuration = cfg.FastDiceAnimation ? FullDurationFast : FullDurationNormal,
+			_style = cfg.DiceStyle,
+			_fastMode = cfg.FastDiceAnimation,
 			_holdDuration = cfg.FastDiceAnimation ? HoldDurationFast : HoldDurationNormal,
+			_classicRollDuration = cfg.FastDiceAnimation ? 0.62f : 1.15f,
 			_nearMissSuspense = Math.Abs(request.FinalRoll - request.TargetChance) <= 5
 		};
 
@@ -127,13 +132,13 @@ public partial class NStealDiceOverlay : Control
 			AddChild(_backdrop);
 		}
 
-		BuildCardPanel(gameFont);
+		BuildStage(gameFont);
+		InitializeDiceBodies();
 		PlayEntranceAnimation();
 	}
 
 	public override void _GuiInput(InputEvent @event)
 	{
-		// 结算数字锁定后，允许玩家左键点击立刻结束停留，不拖沓节奏
 		if (_settled && !_closing && @event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
 		{
 			AcceptEvent();
@@ -148,34 +153,231 @@ public partial class NStealDiceOverlay : Control
 			return;
 		}
 
-		float dt = (float)delta;
+		float dt = Mathf.Min(0.05f, (float)delta);
 		_elapsed += dt;
 
-		float suspenseBonus = _nearMissSuspense ? 0.22f : 0f;
-		float totalRollTime = _rollDuration + suspenseBonus;
+		if (_style == ShopHeistConfig.DiceStyleClassic2D)
+		{
+			StepClassic2D(dt);
+		}
+		else
+		{
+			Step3DPhysics(dt);
+		}
+	}
 
+	private void BuildStage(Font? gameFont)
+	{
+		bool compact = _request.CompactCoopMode;
+		Vector2 stageSize = compact ? new Vector2(460f, 290f) : new Vector2(560f, 385f);
+
+		_dieCanvas = new SpireDieCanvas
+		{
+			CustomMinimumSize = stageSize,
+			Size = stageSize,
+			MouseFilter = MouseFilterEnum.Ignore
+		};
+
+		string header = $"{_request.ItemName}  ·  {_request.ActorName}  (D100 ≤ {_request.TargetChance})";
+		_dieCanvas.Configure(gameFont, compact, _style, header, _request.TargetChance);
+		_stageHost = _dieCanvas;
+
+		var center = new CenterContainer
+		{
+			MouseFilter = MouseFilterEnum.Ignore
+		};
+		center.SetAnchorsAndOffsetsPreset(compact ? LayoutPreset.TopWide : LayoutPreset.FullRect);
+		if (compact)
+		{
+			center.OffsetTop = 24f;
+		}
+		center.AddChild(_dieCanvas);
+		AddChild(center);
+	}
+
+	private void InitializeDiceBodies()
+	{
+		_dice.Clear();
+		float speedScale = _fastMode ? 0.56f : 1.0f;
+
+		if (_style == ShopHeistConfig.DiceStyle3DD10Pair)
+		{
+			int tensIdx = (_request.FinalRoll % 100) / 10;
+			int onesIdx = _request.FinalRoll % 10;
+			bool decisiveDecade = (_request.TargetChance / 10) == tensIdx;
+
+			_dice.Add(new DieRenderBody
+			{
+				Mesh = D10TensMesh,
+				EndXRatio = 0.34f,
+				StartXOffset = -165f,
+				TargetFaceIndex = tensIdx,
+				TargetRotation = D10TensMesh.Faces[tensIdx].AlignToCamera,
+				Rotation = D10TensMesh.Faces[tensIdx].AlignToCamera,
+				SpinAxis = new Vec3(0.78f, 0.95f, 0.36f).Normalized(),
+				TotalSpins = 2.6f,
+				Duration = 0.88f * speedScale,
+				Landed = false
+			});
+
+			_dice.Add(new DieRenderBody
+			{
+				Mesh = D10OnesMesh,
+				EndXRatio = 0.66f,
+				StartXOffset = 165f,
+				TargetFaceIndex = onesIdx,
+				TargetRotation = D10OnesMesh.Faces[onesIdx].AlignToCamera,
+				Rotation = D10OnesMesh.Faces[onesIdx].AlignToCamera,
+				SpinAxis = new Vec3(-0.76f, 0.98f, -0.40f).Normalized(),
+				TotalSpins = decisiveDecade ? 3.5f : 2.9f,
+				Duration = (decisiveDecade ? 1.66f : 1.32f) * speedScale,
+				Landed = false
+			});
+		}
+		else if (_style == ShopHeistConfig.DiceStyle3DD20)
+		{
+			_dice.Add(new DieRenderBody
+			{
+				Mesh = D20Mesh,
+				EndXRatio = 0.5f,
+				StartXOffset = -165f,
+				TargetFaceIndex = 0,
+				ResultFaceOverrideLabel = _request.FinalRoll.ToString(),
+				TargetRotation = D20Mesh.Faces[0].AlignToCamera,
+				Rotation = D20Mesh.Faces[0].AlignToCamera,
+				SpinAxis = new Vec3(0.82f, 0.94f, 0.38f).Normalized(),
+				TotalSpins = _nearMissSuspense ? 3.4f : 2.7f,
+				Duration = (_nearMissSuspense ? 1.50f : 1.24f) * speedScale,
+				Landed = false
+			});
+		}
+
+		_dieCanvas?.SetDiceBodies(_dice);
+	}
+
+	private void Step3DPhysics(float dt)
+	{
 		if (!_settled)
 		{
-			float t = Mathf.Clamp(_elapsed / totalRollTime, 0f, 1f);
-			// 指数缓出，越接近落地翻转越慢，制造真实物理骰子减速感
-			float eased = 1f - Mathf.Pow(1f - t, 3.2f);
-
-			// 一共约 18 次离散跳字；末段若触发极限险情会拉长最后两帧
-			int totalTicks = _request.CompactCoopMode ? 12 : 18;
-			int bucket = Mathf.Clamp((int)(eased * totalTicks), 0, totalTicks);
-
-			if (bucket != _lastTickBucket && bucket < totalTicks)
+			bool allLanded = true;
+			foreach (DieRenderBody die in _dice)
 			{
-				_lastTickBucket = bucket;
-				if (_nearMissSuspense && bucket >= totalTicks - 2)
+				if (die.Landed)
 				{
-					// 极限悬念：最后两跳在目标阈值附近来回摇摆
-					int offset = bucket == totalTicks - 2 ? (_request.FinalRoll <= _request.TargetChance ? 2 : -2) : 0;
-					_displayedNumber = Math.Clamp(_request.TargetChance + offset, 1, 100);
+					if (die.RingWave < 1f)
+					{
+						die.RingWave += dt;
+					}
+					continue;
+				}
+
+				float t = Mathf.Clamp(_elapsed / die.Duration, 0f, 1f);
+
+				// 侧向抛掷摩擦减速滑入中心
+				float easeX = 1f - MathF.Pow(1f - t, 2.8f);
+				die.XOffset = die.StartXOffset * (1f - easeX);
+
+				// 三段衰减地毯弹跳抛物线
+				float bPhase = t * 3.0f;
+				int bIdx = (int)MathF.Floor(bPhase);
+				float bLocal = bPhase - bIdx;
+				float bHeight = MathF.Pow(0.42f, bIdx);
+				float arc = MathF.Sin(bLocal * Mathf.Pi);
+				die.YOffset = -arc * (_request.CompactCoopMode ? 32f : 44f) * bHeight;
+				die.ZLift = arc * bHeight;
+
+				// 物理四元数减速自转，最终精准贴合正面镜头
+				float easeRot = 1f - MathF.Pow(1f - t, 3.4f);
+				float remAngle = (1f - easeRot) * die.TotalSpins * Mathf.Tau;
+				die.Rotation = Quat.FromAxisAngle(die.SpinAxis, remAngle) * die.TargetRotation;
+
+				if (bIdx > die.BounceCount && bIdx <= 2)
+				{
+					die.BounceCount = bIdx;
+					if (!_request.CompactCoopMode)
+					{
+						NativeFeedbackHelper.PlayDieBounce(MathF.Pow(0.65f, bIdx));
+					}
+					_dieCanvas?.SpawnDustPuff(die.EndXRatio, die.XOffset);
+				}
+
+				if (t >= 1f)
+				{
+					die.Landed = true;
+					die.XOffset = 0f;
+					die.YOffset = 0f;
+					die.ZLift = 0f;
+					die.Rotation = die.TargetRotation;
+					die.RingWave = 0f;
+					if (!_request.CompactCoopMode)
+					{
+						NativeFeedbackHelper.PlayDieBounce(0.95f);
+					}
+					_dieCanvas?.SpawnDustPuff(die.EndXRatio, 0f);
 				}
 				else
 				{
-					_displayedNumber = ComputeVisualTickNumber(bucket, _request.FinalRoll);
+					allLanded = false;
+				}
+			}
+
+			// 命运刻度盘指针动态追踪（双百分骰十位先停后锁定到该十位区间！）
+			float targetNeedle = 50f + MathF.Sin(_elapsed * 11.5f) * 44f;
+			if (_style == ShopHeistConfig.DiceStyle3DD10Pair && _dice.Count == 2 && _dice[0].Landed)
+			{
+				int tensBase = _dice[0].TargetFaceIndex * 10;
+				targetNeedle = Mathf.Clamp(tensBase + 4.5f + MathF.Sin(_elapsed * 18f) * 4.5f, 1f, 100f);
+			}
+			_needleValue += (targetNeedle - _needleValue) * Mathf.Min(1f, dt * 14f);
+
+			string rollingTitle = _style == ShopHeistConfig.DiceStyle3DD10Pair && _dice.Count == 2 && _dice[0].Landed
+				? ShopHeistText.DiceTensLockedRolling(_dice[0].Mesh.Faces[_dice[0].TargetFaceIndex].DefaultLabel)
+				: ShopHeistText.DiceRollingTitle();
+
+			_dieCanvas?.UpdateFrame(
+				dt,
+				_needleValue,
+				settled: false,
+				_request.Verdict,
+				rollingTitle,
+				ShopHeistText.DiceRollingSubline(_request.TargetChance),
+				_request.FinalRoll,
+				0f,
+				0f,
+				_glintSweep);
+
+			if (allLanded)
+			{
+				LockVerdict();
+			}
+		}
+		else
+		{
+			StepPostSettle(dt);
+		}
+	}
+
+	private void StepClassic2D(float dt)
+	{
+		float totalRollTime = _classicRollDuration + (_nearMissSuspense ? 0.22f : 0f);
+		if (!_settled)
+		{
+			float t = Mathf.Clamp(_elapsed / totalRollTime, 0f, 1f);
+			float eased = 1f - MathF.Pow(1f - t, 3.2f);
+			int totalTicks = _request.CompactCoopMode ? 12 : 18;
+			int bucket = Math.Clamp((int)(eased * totalTicks), 0, totalTicks);
+
+			if (bucket != _classicLastBucket && bucket < totalTicks)
+			{
+				_classicLastBucket = bucket;
+				if (_nearMissSuspense && bucket >= totalTicks - 2)
+				{
+					int offset = bucket == totalTicks - 2 ? (_request.FinalRoll <= _request.TargetChance ? 2 : -2) : 0;
+					_classicDisplayedNumber = Math.Clamp(_request.TargetChance + offset, 1, 100);
+				}
+				else
+				{
+					_classicDisplayedNumber = ComputeVisualTickNumber(bucket, _request.FinalRoll);
 				}
 
 				if (!_request.CompactCoopMode)
@@ -184,16 +386,21 @@ public partial class NStealDiceOverlay : Control
 				}
 			}
 
-			float wobbleAngle = Mathf.Sin(_elapsed * 26f) * (1f - eased) * 0.28f;
-			float bounceY = Mathf.Abs(Mathf.Sin(_elapsed * 16f)) * (1f - eased) * -14f;
-			_dieCanvas?.UpdateRollState(
-				number: _displayedNumber,
-				targetChance: _request.TargetChance,
-				tiltRadians: wobbleAngle,
-				offsetY: bounceY,
+			_needleValue += (_classicDisplayedNumber - _needleValue) * Mathf.Min(1f, dt * 16f);
+			float wobble = MathF.Sin(_elapsed * 26f) * (1f - eased) * 0.28f;
+			float bounce = MathF.Abs(MathF.Sin(_elapsed * 16f)) * (1f - eased) * -14f;
+
+			_dieCanvas?.UpdateFrame(
+				dt,
+				_needleValue,
 				settled: false,
-				verdict: _request.Verdict,
-				pulseTime: 0f);
+				_request.Verdict,
+				ShopHeistText.DiceRollingTitle(),
+				ShopHeistText.DiceRollingSubline(_request.TargetChance),
+				_classicDisplayedNumber,
+				wobble,
+				bounce,
+				_glintSweep);
 
 			if (_elapsed >= totalRollTime)
 			{
@@ -202,97 +409,47 @@ public partial class NStealDiceOverlay : Control
 		}
 		else
 		{
-			float postTime = _elapsed - totalRollTime;
-			_dieCanvas?.UpdateRollState(
-				number: _request.FinalRoll,
-				targetChance: _request.TargetChance,
-				tiltRadians: 0f,
-				offsetY: 0f,
-				settled: true,
-				verdict: _request.Verdict,
-				pulseTime: postTime);
-
-			if (postTime >= _holdDuration)
-			{
-				BeginClose();
-			}
+			StepPostSettle(dt);
 		}
 	}
 
-	private void BuildCardPanel(Font? gameFont)
+	private void StepPostSettle(float dt)
 	{
-		bool compact = _request.CompactCoopMode;
-		float width = compact ? 420f : 490f;
-
-		_cardFrame = new PanelContainer
+		_postSettleElapsed += dt;
+		if (_glintSweep < 1.6f)
 		{
-			CustomMinimumSize = new Vector2(width, 0f),
-			MouseFilter = MouseFilterEnum.Ignore
-		};
-		_cardFrame.AddThemeStyleboxOverride("panel", BuildNativePanelStyle(StsColors.gold));
-
-		var margin = new MarginContainer();
-		margin.AddThemeConstantOverride("margin_left", compact ? 20 : 28);
-		margin.AddThemeConstantOverride("margin_right", compact ? 20 : 28);
-		margin.AddThemeConstantOverride("margin_top", compact ? 14 : 22);
-		margin.AddThemeConstantOverride("margin_bottom", compact ? 16 : 24);
-		_cardFrame.AddChild(margin);
-
-		var vbox = new VBoxContainer();
-		vbox.AddThemeConstantOverride("separation", compact ? 8 : 12);
-		margin.AddChild(vbox);
-
-		_headerLabel = CreateStyledLabel(
-			text: _request.ItemName,
-			fontSize: compact ? 22 : 28,
-			color: StsColors.gold,
-			font: gameFont);
-		vbox.AddChild(_headerLabel);
-
-		_targetLabel = CreateStyledLabel(
-			text: $"{_request.ActorName}  ·  D100 ≤ {_request.TargetChance} ({_request.TargetChance}%)",
-			fontSize: compact ? 17 : 20,
-			color: StsColors.cream,
-			font: gameFont);
-		vbox.AddChild(_targetLabel);
-
-		_dieCanvas = new SpireDieCanvas
-		{
-			CustomMinimumSize = new Vector2(width - (compact ? 40f : 56f), compact ? 140f : 210f),
-			MouseFilter = MouseFilterEnum.Ignore
-		};
-		_dieCanvas.Configure(gameFont, compact);
-		vbox.AddChild(_dieCanvas);
-
-		_verdictLabel = CreateStyledLabel(
-			text: "...",
-			fontSize: compact ? 22 : 28,
-			color: StsColors.cream,
-			font: gameFont);
-		_verdictLabel.Modulate = StsColors.transparentWhite;
-		vbox.AddChild(_verdictLabel);
-
-		_sublineLabel = CreateStyledLabel(
-			text: _request.VerdictSubline,
-			fontSize: compact ? 16 : 19,
-			color: StsColors.lightGray,
-			font: gameFont);
-		_sublineLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-		_sublineLabel.Modulate = StsColors.transparentWhite;
-		vbox.AddChild(_sublineLabel);
-
-		// 定位：主视角居中悬浮，联机队友观战模式置于屏幕上方不遮挡地毯货架
-		var center = new CenterContainer
-		{
-			MouseFilter = MouseFilterEnum.Ignore
-		};
-		center.SetAnchorsAndOffsetsPreset(compact ? LayoutPreset.TopWide : LayoutPreset.FullRect);
-		if (compact)
-		{
-			center.OffsetTop = 28f;
+			_glintSweep += dt * 1.45f;
 		}
-		center.AddChild(_cardFrame);
-		AddChild(center);
+
+		foreach (DieRenderBody die in _dice)
+		{
+			if (die.RingWave < 1f)
+			{
+				die.RingWave += dt;
+			}
+		}
+
+		// 弹簧物理回正刻度指针至最终点数
+		float force = (_request.FinalRoll - _needleValue) * 75f;
+		_needleVel = (_needleVel + force * dt) * MathF.Pow(0.06f, dt);
+		_needleValue += _needleVel * dt;
+
+		_dieCanvas?.UpdateFrame(
+			dt,
+			_needleValue,
+			settled: true,
+			_request.Verdict,
+			_request.VerdictHeadline,
+			_request.VerdictSubline,
+			_request.FinalRoll,
+			0f,
+			0f,
+			_glintSweep);
+
+		if (_postSettleElapsed >= _holdDuration)
+		{
+			BeginClose();
+		}
 	}
 
 	private void PlayEntranceAnimation()
@@ -300,24 +457,24 @@ public partial class NStealDiceOverlay : Control
 		if (_backdrop != null)
 		{
 			Tween bgTween = CreateTween();
-			bgTween.TweenProperty(_backdrop, "color:a", 0.52f, 0.22);
+			bgTween.TweenProperty(_backdrop, "color:a", 0.56f, 0.22);
 		}
 
-		if (_cardFrame != null)
+		if (_stageHost != null)
 		{
-			_cardFrame.Modulate = StsColors.transparentWhite;
-			_cardFrame.Scale = new Vector2(0.84f, 0.84f);
+			_stageHost.Modulate = StsColors.transparentWhite;
+			_stageHost.Scale = new Vector2(0.86f, 0.86f);
 			Callable.From(() =>
 			{
-				if (_cardFrame == null || !GodotObject.IsInstanceValid(_cardFrame))
+				if (_stageHost == null || !GodotObject.IsInstanceValid(_stageHost))
 				{
 					return;
 				}
 
-				_cardFrame.PivotOffset = _cardFrame.Size * 0.5f;
+				_stageHost.PivotOffset = _stageHost.Size * 0.5f;
 				Tween tween = CreateTween().SetParallel();
-				tween.TweenProperty(_cardFrame, "modulate:a", 1f, 0.2);
-				tween.TweenProperty(_cardFrame, "scale", Vector2.One, 0.28)
+				tween.TweenProperty(_stageHost, "modulate:a", 1f, 0.20);
+				tween.TweenProperty(_stageHost, "scale", Vector2.One, 0.28)
 					.SetEase(Tween.EaseType.Out)
 					.SetTrans(Tween.TransitionType.Back);
 			}).CallDeferred();
@@ -327,40 +484,23 @@ public partial class NStealDiceOverlay : Control
 	private void LockVerdict()
 	{
 		_settled = true;
-		_displayedNumber = _request.FinalRoll;
+		_postSettleElapsed = 0f;
+		_glintSweep = -0.35f;
+		_classicDisplayedNumber = _request.FinalRoll;
 
-		Color accent = _request.Verdict switch
-		{
-			DiceVerdictKind.Success => StsColors.green,
-			DiceVerdictKind.Fined => StsColors.orange,
-			_ => StsColors.red
-		};
+		_dieCanvas?.SpawnVerdictParticles(_request.Verdict);
 
-		if (_cardFrame != null)
+		if (_stageHost != null && GodotObject.IsInstanceValid(_stageHost))
 		{
-			_cardFrame.AddThemeStyleboxOverride("panel", BuildNativePanelStyle(accent));
-			_cardFrame.PivotOffset = _cardFrame.Size * 0.5f;
+			_stageHost.PivotOffset = _stageHost.Size * 0.5f;
 			Tween punch = CreateTween();
-			punch.TweenProperty(_cardFrame, "scale", new Vector2(1.05f, 1.05f), 0.08)
+			punch.TweenProperty(_stageHost, "scale", new Vector2(1.045f, 1.045f), 0.08)
 				.SetEase(Tween.EaseType.Out);
-			punch.TweenProperty(_cardFrame, "scale", Vector2.One, 0.2)
+			punch.TweenProperty(_stageHost, "scale", Vector2.One, 0.20)
 				.SetEase(Tween.EaseType.Out)
 				.SetTrans(Tween.TransitionType.Elastic);
 		}
 
-		if (_verdictLabel != null)
-		{
-			_verdictLabel.Text = _request.VerdictHeadline;
-			_verdictLabel.AddThemeColorOverride("font_color", accent);
-			Tween textTween = CreateTween().SetParallel();
-			textTween.TweenProperty(_verdictLabel, "modulate:a", 1f, 0.16);
-			if (_sublineLabel != null)
-			{
-				textTween.TweenProperty(_sublineLabel, "modulate:a", 1f, 0.22);
-			}
-		}
-
-		// 按结果播放原生音效与震屏
 		switch (_request.Verdict)
 		{
 			case DiceVerdictKind.Success:
@@ -389,10 +529,10 @@ public partial class NStealDiceOverlay : Control
 			tween.TweenProperty(_backdrop, "color:a", 0f, 0.18);
 		}
 
-		if (_cardFrame != null)
+		if (_stageHost != null)
 		{
-			tween.TweenProperty(_cardFrame, "modulate:a", 0f, 0.18);
-			tween.TweenProperty(_cardFrame, "scale", new Vector2(0.92f, 0.92f), 0.18);
+			tween.TweenProperty(_stageHost, "modulate:a", 0f, 0.18);
+			tween.TweenProperty(_stageHost, "scale", new Vector2(0.92f, 0.92f), 0.18);
 		}
 
 		tween.Chain().TweenCallback(Callable.From(() =>
@@ -412,47 +552,11 @@ public partial class NStealDiceOverlay : Control
 
 	private static int ComputeVisualTickNumber(int bucket, int salt)
 	{
-		// 伪随机视觉滚动序列（不碰游戏 RNG），每次滚动都有明显跳动感
 		uint x = (uint)((bucket + 1) * 73856093 ^ (salt * 19349663));
 		x ^= x << 13;
 		x ^= x >> 17;
 		x ^= x << 5;
 		return (int)(x % 100U) + 1;
-	}
-
-	private static StyleBoxFlat BuildNativePanelStyle(Color borderColor)
-	{
-		var style = new StyleBoxFlat
-		{
-			BgColor = PanelBg,
-			BorderColor = borderColor,
-			ShadowColor = new Color(0f, 0f, 0f, 0.65f),
-			ShadowSize = 14,
-			ShadowOffset = new Vector2(0f, 6f)
-		};
-		style.SetBorderWidthAll(3);
-		style.SetCornerRadiusAll((int)PanelRadius);
-		return style;
-	}
-
-	private static Label CreateStyledLabel(string text, int fontSize, Color color, Font? font)
-	{
-		var label = new Label
-		{
-			Text = text,
-			HorizontalAlignment = HorizontalAlignment.Center,
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		if (font != null)
-		{
-			label.AddThemeFontOverride("font", font);
-		}
-
-		label.AddThemeFontSizeOverride("font_size", fontSize);
-		label.AddThemeColorOverride("font_color", color);
-		label.AddThemeColorOverride("font_outline_color", Colors.Black);
-		label.AddThemeConstantOverride("outline_size", 6);
-		return label;
 	}
 
 	private static Font? FindGameFont(Node? root)

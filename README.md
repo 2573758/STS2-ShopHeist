@@ -15,11 +15,11 @@
     - 药水：普通 75% / 罕见 60% / 稀有 40%
     - 卡牌：普通 70% / 罕见 50% / 稀有 35%
     - 遗物：普通 50% / 罕见 35% / 稀有与商店专属 20%
-  - **原生视觉 D100 骰子演出（无需 .pck）**：自动复用游戏字体与 `StsColors` 配色，包含弹性入场、指数减速滚动与原版 `ui_hover` 节拍音效、底部 1..100 成功/危险阈值进度条、差值 ≤5 时的**极限悬念减速停顿**、落地光环粒子爆发与震屏；联机队友偷窃时在顶部以紧凑播报显示（不挡货架），触发开战则全队居中高亮演出。
+  - **暗黑奇幻 3D 尖塔圣物骰演出（无需 .pck）**：支持在 RitsuLib 模组设置中自由切换 **3D 圣物二十面骰（D20）**、**3D 双百分骰（D10×2，十位先落地锁死、个位晚半拍定生死！）** 与 **2D 黄铜圣物骰**；包含双层倒角黄铜×黑曜石 3D 实时光影、商人丝绒地毯、旋转黄铜符文阵、弧形雕花命运刻度盘、侧向抛掷三段弹跳尘雾、落地旋转金币与金翠星火；联机队友偷窃时在顶部紧凑播报（不挡货架），触发开战则全队居中高亮演出。
   - **连偷递减**：每在同一家店偷成功 1 次，全队后续在该店偷窃的成功率 `-15%`（最低保底 5%）。
   - **确定性联机骰子**：全端使用确定性哈希掷 1~100 骰子，不消耗游戏原版 RNG，彻底避免联机不同步。
 - **阶梯式失手惩罚**：
-  1. **第 1 次失手（且金币足够交罚款）**：失手者被扣除一笔罚款（默认商品原价 50%，最低 30 金），存入本店“没收金库”，商品槽位抖动 + 商人叹气音效 + 原版气泡警告全队，**不会立刻把队友拖进战斗**。
+  1. **第 1 次失手（且金币足够交罚款）**：失手者被扣除一笔罚款（默认商品原价 50%，最低 30 金），存入本店“没收金库”，商品槽位抖动 + 旋转金币飞溅 + 商人叹气音效 + 原版气泡警告全队，**不会立刻把队友拖进战斗**。
   2. **本店累计第 2 次失手**（不论是另一名队友失手，还是本人再犯），或**失手者金币不够交罚款**：商人发出原版反派狂笑 + 中度震屏，**全队同步进入商人战斗**！
 - **偷窃战胜利结算（B 方案）**：
   - 本店被商人没收的全部罚款按玩家自动生成原版 **返还金币奖励（`GoldReward`）**；
@@ -43,46 +43,39 @@
 
 ---
 
-## 本地编译与安装
+## Windows 一键编译与安装（推荐）
 
-### 前置环境
-- [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+### 前置准备
 - 已安装《杀戮尖塔 2》**v0.115.0**（public-beta 0.115.0+）
-- Steam 创意工坊已订阅并安装 **STS2-RitsuLib**（`3747602295`，`v0.6.26+`；注：RitsuLib 在 0.115.0 上官方加载 `compat/0.114.0` ABI 兼容基线，本工程 `.csproj` 已自动适配）
-- 代码完全遵循 Mega Crit 0.115.0 创意工坊安全规范（纯托管 C#、无 `unsafe` / 无 P/Invoke / 无动态代码生成 / 无直接全局磁盘访问）
+- Steam 创意工坊已订阅并安装 **STS2-RitsuLib**（`3747602295`，`v0.6.26+`）
+- [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)（如果没有，运行 `build.bat` 时脚本会提示用 `winget` 一键安装）
 
-### 编译步骤
-1. 克隆本仓库：
-   ```bash
-   git clone https://github.com/2573758/STS2-ShopHeist.git
-   cd STS2-ShopHeist
-   ```
-2. （可选）如果游戏不在默认 Steam 目录，复制 `Directory.Build.props.example` 为 `Directory.Build.props`，填入你的 `Sts2Dir` 和 `RitsuLibDir`。
-3. 执行编译（会自动将 `ShopHeist.dll` 和 `ShopHeist.json` 复制到 `<游戏目录>/mods/ShopHeist/`）：
-   ```bash
-   dotnet build -c Release
-   ```
-4. 启动游戏，在模组列表中启用 **商店大劫案 / Shop Heist** 与 **STS2-RitsuLib** 即可！
-
-> 如果你在手机端或不方便本地装 .NET SDK，也可以在回到电脑后直接把游戏目录中的 `sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`（及 RitsuLib DLL）发给 AI 在云端直接编译出成品包。
+### 3 步直接上手
+1. 在 GitHub 页面点击 **Code → Download ZIP** 解压（或 `git clone https://github.com/2573758/STS2-ShopHeist.git`）。
+2. 双击文件夹里的 **`build.bat`**：
+   - 自动通过 Steam 注册表与 `libraryfolders.vdf` 扫描全盘定位《杀戮尖塔 2》与 `STS2-RitsuLib`；
+   - 自动编译 Release 版本并复制到 `<游戏目录>\mods\ShopHeist\`；
+   - 如遇任何编译报错，脚本会自动保存 `build_error.log` 并把报错内容复制到剪贴板，方便直接粘贴反馈修复。
+3. 启动游戏，在模组列表中同时勾选 **商店大劫案 / Shop Heist** 与 **STS2-RitsuLib** 即可开玩！
 
 ---
 
 ## 目录结构
 ```text
 STS2-ShopHeist/
+├── build.bat / build.ps1            # Windows 双击一键自动查找、编译与安装脚本
 ├── ShopHeist.csproj                 # .NET 9 + Godot.NET.Sdk/4.5.1 项目配置（内嵌多语言资源）
 ├── ShopHeist.json                   # STS2 v0.115.0 Mod Manifest（依赖 STS2-RitsuLib）
-├── Directory.Build.props.example    # 本地游戏/RitsuLib 路径模板
+├── Directory.Build.props.example    # 手动编译路径模板
 ├── Localization/                    # 原生 RitsuLib I18N 嵌入式多语言表（zhs / zht / eng）
 └── Scripts/
     ├── Entry.cs                     # Mod 入口与初始化
-    ├── Config/                      # 全局配置与 RitsuLib ModSettings 面板
+    ├── Config/                      # 全局配置与 RitsuLib ModSettings 面板（支持切换 3D 骰子样式）
     ├── Localization/                # RitsuLib I18N 封装
     ├── State/                       # 单局持久化（按层记录抢劫）与商店会话状态
     ├── Steal/                       # 概率计算、右键偷窃交互与确定性联机骰子动作
     ├── Rob/                         # 频繁戳商人检测与联机抢劫投票动作
     ├── Combat/                      # 商人战斗启动、战利品构建与战斗内玩法扩展点
-    ├── UI/                          # 原版弹窗 / 气泡 / 悬浮提示 / FMOD 反馈 / D100 黄铜骰子动画
+    ├── UI/                          # 原版弹窗 / 气泡 / 悬浮提示 / FMOD 反馈 / 3D 尖塔圣物骰子渲染
     └── Patches/                     # Harmony 补丁（商店房间、槽位、价格、存档恢复）
 ```

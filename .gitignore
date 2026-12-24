@@ -10,3 +10,4 @@ dist/
 *.dll
 *.pdb
 *.pck
+build_error.log

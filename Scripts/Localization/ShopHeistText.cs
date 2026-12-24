@@ -115,6 +115,15 @@ internal static class ShopHeistText
 			itemName, chance, failDesc, poolLine);
 	}
 
+	public static string DiceRollingTitle() =>
+		Get("dice.rolling.title", "尖塔圣物骰抛掷中…");
+
+	public static string DiceRollingSubline(int targetChance) =>
+		Format("dice.rolling.sub", "翡翠区 1~{0} 得手 · 绯红区失手", targetChance);
+
+	public static string DiceTensLockedRolling(string tensLabel) =>
+		Format("dice.rolling.tens_locked", "十位已锁定 {0} · 等待个位定生死…", tensLabel);
+
 	public static string DiceSuccessHeadline() => Get("dice.verdict.success", "顺手牵羊，得手！");
 
 	public static string DiceSuccessSubline(int roll, int chance, string itemName) =>

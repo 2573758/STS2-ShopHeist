@@ -50,8 +50,15 @@ public sealed class ShopHeistConfig
 	public int UncommonPotionStealChance { get; set; } = 60;
 	public int RarePotionStealChance { get; set; } = 40;
 
+	public const string DiceStyle3DD20 = "d20_3d";
+	public const string DiceStyle3DD10Pair = "d10x2_3d";
+	public const string DiceStyleClassic2D = "classic_2d";
+
 	/// <summary>启用原生风格 D100 骰子滚动动画。</summary>
 	public bool EnableDiceAnimation { get; set; } = true;
+
+	/// <summary>骰子动画外观样式：3D 圣物二十面骰 / 3D 双百分骰 (D10×2) / 2D 黄铜圣物骰。</summary>
+	public string DiceStyle { get; set; } = DiceStyle3DD20;
 
 	/// <summary>极速骰子动画模式（大幅缩短滚动与停留时间）。</summary>
 	public bool FastDiceAnimation { get; set; } = false;
