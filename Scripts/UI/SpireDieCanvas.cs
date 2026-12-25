@@ -53,7 +53,7 @@ internal sealed class DieParticle
 /// - 弧形雕花黄铜「命运刻度盘」（翡翠区 vs 暗红宝石区 + 10% 刻度 + 弹簧物理菱形指针）+ 尖塔渐收结算绶带；
 /// - 落地尘雾、金翠星火、失手飞溅旋转金币等全套物理粒子。
 /// </summary>
-internal partial class SpireDieCanvas : Control
+public partial class SpireDieCanvas : Control
 {
 	private readonly record struct VisualPalette(
 		Color MetalHi,
@@ -114,7 +114,7 @@ internal partial class SpireDieCanvas : Control
 	private readonly List<DieParticle> _particles = new();
 	private readonly Vector3[] _ambientMotes = new Vector3[22];
 
-	public void Configure(Font? font, bool compact, string style, string headerText, int targetChance)
+	internal void Configure(Font? font, bool compact, string style, string headerText, int targetChance)
 	{
 		_font = font;
 		_compact = compact;
@@ -133,12 +133,12 @@ internal partial class SpireDieCanvas : Control
 		}
 	}
 
-	public void SetDiceBodies(List<DieRenderBody> dice)
+	internal void SetDiceBodies(List<DieRenderBody> dice)
 	{
 		_dice = dice;
 	}
 
-	public void UpdateFrame(
+	internal void UpdateFrame(
 		float dt,
 		float needleValue,
 		bool settled,
@@ -198,7 +198,7 @@ internal partial class SpireDieCanvas : Control
 		QueueRedraw();
 	}
 
-	public void SpawnDustPuff(float xRatio, float xOffset)
+	internal void SpawnDustPuff(float xRatio, float xOffset)
 	{
 		Vector2 sz = Size;
 		if (sz.X <= 10f)
@@ -226,7 +226,7 @@ internal partial class SpireDieCanvas : Control
 		}
 	}
 
-	public void SpawnVerdictParticles(DiceVerdictKind verdict)
+	internal void SpawnVerdictParticles(DiceVerdictKind verdict)
 	{
 		Vector2 sz = Size;
 		if (sz.X <= 10f)

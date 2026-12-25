@@ -69,7 +69,7 @@ public partial class NStealDiceOverlay : Control
 	private bool _closing;
 
 	/// <summary>播放一次完整的 3D/2D 骰子抛掷动画，结算落地后返回（或被玩家点击快进）。</summary>
-	public static Task PlayAsync(StealDiceVisualRequest request)
+	internal static Task PlayAsync(StealDiceVisualRequest request)
 	{
 		ShopHeistConfig cfg = ShopHeistSettings.Current;
 		if (!cfg.EnableDiceAnimation)
