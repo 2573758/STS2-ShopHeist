@@ -150,9 +150,20 @@ internal static class StealService
 		return NMerchantRoom.Instance?.Inventory?.Inventory;
 	}
 
-	public static MerchantEntry? ResolveLocalEntry(StealAttemptPayload payload)
+	public static MerchantInventory? GetInventoryForPlayer(RunManager runManager, Player player)
 	{
-		MerchantInventory? inventory = GetLocalInventory();
+		try
+		{
+			return runManager.MerchantSynchronizer.GetInventoryFor(player);
+		}
+		catch
+		{
+			return LocalContext.IsMe(player) ? GetLocalInventory() : null;
+		}
+	}
+
+	public static MerchantEntry? ResolveEntry(MerchantInventory? inventory, StealAttemptPayload payload)
+	{
 		if (inventory == null || payload.SlotIndex < 0)
 		{
 			return null;
@@ -170,6 +181,11 @@ internal static class StealService
 				=> inventory.PotionEntries[payload.SlotIndex],
 			_ => null
 		};
+	}
+
+	public static MerchantEntry? ResolveLocalEntry(StealAttemptPayload payload)
+	{
+		return ResolveEntry(GetLocalInventory(), payload);
 	}
 
 	private static StealAttemptPayload? BuildPayload(

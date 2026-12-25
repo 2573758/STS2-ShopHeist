@@ -121,7 +121,11 @@ internal static class ShopCombatLauncher
 						CardCmd.Upgrade(mutableCard, CardPreviewStyle.None);
 					}
 
-					return new CardReward(new[] { mutableCard }, CardCreationSource.Other, thief);
+					var rerollOptions = new CardCreationOptions(
+						new[] { thief.Character.CardPool },
+						CardCreationSource.Other,
+						CardRarityOddsType.Uniform);
+					return new CardReward(new[] { mutableCard }, CardCreationSource.Other, thief, rerollOptions);
 				}
 				case StealItemKind.Potion:
 				{

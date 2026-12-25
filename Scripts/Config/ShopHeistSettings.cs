@@ -99,7 +99,7 @@ internal static class ShopHeistSettings
 					"dice_style",
 					Text("settings.dice_style", "骰子动画样式"),
 					ModSettingsBindings.WithDefault(
-						ModSettingsBindings.Global(Entry.ModId, DataKey, c => c.DiceStyle, (c, v) => c.DiceStyle = v),
+						ModSettingsBindings.Global<ShopHeistConfig, string>(Entry.ModId, DataKey, c => c.DiceStyle, (c, v) => c.DiceStyle = v),
 						() => ShopHeistConfig.DiceStyle3DD20),
 					new ModSettingsChoiceOption<string>[]
 					{

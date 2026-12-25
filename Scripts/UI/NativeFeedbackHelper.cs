@@ -72,7 +72,7 @@ internal static class NativeFeedbackHelper
 
 			if (slot != null && GodotObject.IsInstanceValid(slot))
 			{
-				inventory.MerchantHand?.PointAtTarget(slot.GlobalPosition);
+				inventory.MerchantHand?.PointAtTarget(slot, slot.MerchantHandOffset);
 			}
 		}
 		catch (Exception e)

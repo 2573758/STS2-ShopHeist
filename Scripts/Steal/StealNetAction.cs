@@ -138,7 +138,7 @@ internal static class StealNetAction
 				VerdictSubline: ShopHeistText.DiceSuccessSubline(roll, chance, payload.ItemDisplayName),
 				CompactCoopMode: !isLocalThief);
 
-			TaskHelper.RunSafely(PlayStealSuccessSequenceAsync(tracker, thief, thiefName, isLocalThief, payload, roll, chance, visual));
+			TaskHelper.RunSafely(PlayStealSuccessSequenceAsync(runManager, tracker, thief, thiefName, isLocalThief, payload, roll, chance, visual));
 			return;
 		}
 
@@ -195,6 +195,7 @@ internal static class StealNetAction
 	}
 
 	private static async Task PlayStealSuccessSequenceAsync(
+		RunManager runManager,
 		CurrentShopTracker tracker,
 		Player thief,
 		string thiefName,
@@ -204,6 +205,10 @@ internal static class StealNetAction
 		int chance,
 		StealDiceVisualRequest visual)
 	{
+		// 先锁定目标槽位与库存引用；联机队友端立刻同步入库避免退出商店时状态滞后，本地窃贼端则在骰子落地瞬间拿走商品
+		MerchantInventory? inventory = StealService.GetInventoryForPlayer(runManager, thief);
+		MerchantEntry? entry = StealService.ResolveEntry(inventory, payload);
+
 		if (isLocalThief)
 		{
 			tracker.StealAnimationInProgress = true;
@@ -211,25 +216,16 @@ internal static class StealNetAction
 
 		try
 		{
+			if (!isLocalThief)
+			{
+				await GrantStolenEntryAsync(inventory, entry);
+			}
+
 			await NStealDiceOverlay.PlayAsync(visual);
 
 			if (isLocalThief)
 			{
-				MerchantEntry? entry = StealService.ResolveLocalEntry(payload);
-				MerchantInventory? inventory = StealService.GetLocalInventory();
-				if (entry != null && entry.IsStocked && inventory != null)
-				{
-					ShopSessionState.SuppressRefillForSteal = true;
-					try
-					{
-						await entry.OnTryPurchaseWrapper(inventory, ignoreCost: true);
-					}
-					finally
-					{
-						ShopSessionState.SuppressRefillForSteal = false;
-					}
-				}
-
+				await GrantStolenEntryAsync(inventory, entry);
 				NativeFeedbackHelper.PlayStealSuccess();
 				NativeBubbleHelper.ShowMerchantBubble(
 					ShopHeistText.StealSuccessSelfBubble(payload.ItemDisplayName, roll, chance));
@@ -246,6 +242,24 @@ internal static class StealNetAction
 			{
 				tracker.StealAnimationInProgress = false;
 			}
+		}
+	}
+
+	private static async Task GrantStolenEntryAsync(MerchantInventory? inventory, MerchantEntry? entry)
+	{
+		if (entry == null || !entry.IsStocked || inventory == null)
+		{
+			return;
+		}
+
+		ShopSessionState.SuppressRefillForSteal = true;
+		try
+		{
+			await entry.OnTryPurchaseUnsynchronized(inventory, ignoreCost: true);
+		}
+		finally
+		{
+			ShopSessionState.SuppressRefillForSteal = false;
 		}
 	}
 
