@@ -92,7 +92,7 @@ $sts2Dir = $null
 foreach ($lib in $steamLibs) {
     $cand = Join-Path $lib "steamapps\common\Slay the Spire 2"
     if (Test-Path (Join-Path $cand "data_sts2_windows_x86_64\sts2.dll")) {
-        $sts2Dir = $cand
+        $sts2Dir = $cand.TrimEnd('\')
         break
     }
 }
@@ -100,7 +100,7 @@ foreach ($lib in $steamLibs) {
 if (-not $sts2Dir) {
     Write-Host "未能自动定位《杀戮尖塔 2》目录。" -ForegroundColor Yellow
     $manual = Read-Host "请直接把【Slay the Spire 2】文件夹拖进此窗口，然后按回车"
-    $manual = $manual.Trim().Trim('"')
+    $manual = $manual.Trim().Trim('"').TrimEnd('\')
     if (Test-Path (Join-Path $manual "data_sts2_windows_x86_64\sts2.dll")) {
         $sts2Dir = $manual
     } else {
@@ -110,60 +110,67 @@ if (-not $sts2Dir) {
 }
 Write-Host "  ✓ 找到游戏目录: $sts2Dir" -ForegroundColor Green
 
-# ---------------- 3. 自动查找 STS2-RitsuLib ----------------
-Write-Host "[3/4] 正在自动查找创意工坊前置 STS2-RitsuLib (3747602295)..." -ForegroundColor Cyan
-$ritsuDir = $null
-$searchBases = New-Object System.Collections.Generic.List[string]
-
+# ---------------- 3. 检查游戏内前置 STS2-RitsuLib（非阻塞） ----------------
+Write-Host "[3/4] 正在检查前置依赖 STS2-RitsuLib..." -ForegroundColor Cyan
+$workshopRitsuDir = $null
 foreach ($lib in $steamLibs) {
     $ws = Join-Path $lib "steamapps\workshop\content\2868840\3747602295"
-    if (Test-Path $ws) { $searchBases.Add($ws) }
-}
-$localModRitsu = Join-Path $sts2Dir "mods\STS2-RitsuLib"
-if (Test-Path $localModRitsu) { $searchBases.Add($localModRitsu) }
-
-foreach ($base in $searchBases) {
-    foreach ($sub in @("compat\0.115.0", "compat\0.114.0", "")) {
-        $cand = if ($sub) { Join-Path $base $sub } else { $base }
-        if (Test-Path (Join-Path $cand "STS2-RitsuLib.dll")) {
-            $ritsuDir = $cand
-            break
-        }
-    }
-    if ($ritsuDir) { break }
-}
-
-if (-not $ritsuDir) {
-    Write-Host "未能自动找到 STS2-RitsuLib.dll！" -ForegroundColor Yellow
-    Write-Host "请先在 Steam 创意工坊订阅 RitsuLib (ID: 3747602295) 并等待下载完成。" -ForegroundColor White
-    $manualRitsu = Read-Host "如果你已手动下载，也可以把包含 STS2-RitsuLib.dll 的文件夹拖进此窗口后回车（留空退出）"
-    $manualRitsu = $manualRitsu.Trim().Trim('"')
-    if ($manualRitsu -and (Test-Path (Join-Path $manualRitsu "STS2-RitsuLib.dll"))) {
-        $ritsuDir = $manualRitsu
-    } else {
-        exit 1
+    if (Test-Path (Join-Path $ws "STS2-RitsuLib.dll")) {
+        $workshopRitsuDir = $ws
+        break
     }
 }
-Write-Host "  ✓ 找到 RitsuLib: $ritsuDir" -ForegroundColor Green
 
-# ---------------- 4. 执行编译并自动复制到 mods/ShopHeist ----------------
-Write-Host "[4/4] 正在编译 ShopHeist (Release)..." -ForegroundColor Cyan
+$localModRitsuDir = Join-Path $sts2Dir "mods\STS2-RitsuLib"
+$hasLocalRitsu = Test-Path (Join-Path $localModRitsuDir "STS2-RitsuLib.dll")
+$deployLocalRitsuLib = $false
+
+if ($workshopRitsuDir) {
+    Write-Host "  ✓ 已检测到 Steam 创意工坊版 STS2-RitsuLib: $workshopRitsuDir" -ForegroundColor Green
+    Write-Host "    （编译期将自动从 NuGet 拉取完整 SDK，不会重复覆盖本地 mods 目录）" -ForegroundColor DarkGray
+} elseif ($hasLocalRitsu) {
+    $deployLocalRitsuLib = $true
+    Write-Host "  ✓ 已检测到本地版前置: $localModRitsuDir（本次编译会同步更新至 v0.6.27）" -ForegroundColor Green
+} else {
+    $deployLocalRitsuLib = $true
+    Write-Host "  ℹ 未检测到创意工坊版 RitsuLib，编译时将通过官方 NuGet 自动部署完整前置到:" -ForegroundColor Yellow
+    Write-Host "    $localModRitsuDir" -ForegroundColor White
+}
+
+# ---------------- 4. 执行编译并自动安装到 mods/ ----------------
+Write-Host "[4/4] 正在还原 NuGet 依赖 (STS2.RitsuLib 0.6.27) 并编译 ShopHeist (Release)..." -ForegroundColor Cyan
+Write-Host "      （首次编译需要下载 NuGet 包，请耐心等待几秒）" -ForegroundColor DarkGray
 $projectPath = Join-Path $PSScriptRoot "ShopHeist.csproj"
 $logFile = Join-Path $PSScriptRoot "build_error.log"
 
-$buildOutput = & dotnet build $projectPath -c Release `
-    "-p:Sts2Dir=$sts2Dir" `
-    "-p:RitsuLibDir=$ritsuDir" 2>&1
+$dotnetArgs = @(
+    "build", $projectPath,
+    "-c", "Release",
+    "-p:Sts2Dir=$sts2Dir"
+)
+if ($deployLocalRitsuLib) {
+    $dotnetArgs += "-p:RitsuLibAutoCopy=true"
+    $dotnetArgs += "-p:RitsuLibDeployDir=$localModRitsuDir"
+} else {
+    $dotnetArgs += "-p:RitsuLibAutoCopy=false"
+}
 
+# 在 Windows PowerShell 5.1 下临时放开 ErrorActionPreference，避免原生命令写 stderr 直接中止而漏掉错误日志
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$rawOutput = & dotnet @dotnetArgs 2>&1
 $exitCode = $LASTEXITCODE
-$outputText = ($buildOutput | Out-String)
+$ErrorActionPreference = $prevEap
+
+$outputLines = $rawOutput | ForEach-Object { $_.ToString() }
+$outputText = ($outputLines -join [Environment]::NewLine)
 
 if ($exitCode -ne 0) {
     Write-Host ""
     Write-Host "✗ 编译失败！完整日志已保存到: $logFile" -ForegroundColor Red
     [System.IO.File]::WriteAllText($logFile, $outputText, [System.Text.Encoding]::UTF8)
 
-    $errorLines = $buildOutput | Where-Object { $_ -match 'error\s+[A-Z0-9]+:' -or $_ -match '找不到' }
+    $errorLines = $outputLines | Where-Object { $_ -match 'error\s+[A-Z0-9]+:|:\s*error\s|找不到|NU[0-9]{4}:' }
     if ($errorLines) {
         Write-Host "--- 关键报错摘要 ---" -ForegroundColor Yellow
         $errorLines | ForEach-Object { Write-Host $_ -ForegroundColor Red }
@@ -172,7 +179,7 @@ if ($exitCode -ne 0) {
     }
 
     try {
-        $clipText = if ($errorLines) { ($errorLines | Out-String) } else { $outputText }
+        $clipText = if ($errorLines) { ($errorLines -join [Environment]::NewLine) } else { $outputText }
         Set-Clipboard -Value $clipText
         Write-Host ""
         Write-Host "★ 已自动把报错内容复制到剪贴板！直接回聊天窗口按 Ctrl+V 粘贴发给我即可秒修！" -ForegroundColor Green
@@ -184,14 +191,21 @@ if ($exitCode -ne 0) {
 
 $installedDll = Join-Path $sts2Dir "mods\ShopHeist\ShopHeist.dll"
 $installedJson = Join-Path $sts2Dir "mods\ShopHeist\ShopHeist.json"
+$installedRitsuLoader = Join-Path $localModRitsuDir "STS2-RitsuLib.dll"
 
 Write-Host ""
 if ((Test-Path $installedDll) -and (Test-Path $installedJson)) {
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host "  ✓ 编译并安装成功！" -ForegroundColor Green
-    Write-Host "  安装位置: $sts2Dir\mods\ShopHeist\" -ForegroundColor White
+    Write-Host "  已安装 Mod: $sts2Dir\mods\ShopHeist\" -ForegroundColor White
+    if ($deployLocalRitsuLib -and (Test-Path $installedRitsuLoader)) {
+        Write-Host "  已自动部署前置: $localModRitsuDir\" -ForegroundColor White
+        Write-Host "  （提示：若以后在 Steam 创意工坊订阅了 RitsuLib，可删除本地 mods\STS2-RitsuLib 以免重复）" -ForegroundColor DarkGray
+    } elseif ($workshopRitsuDir) {
+        Write-Host "  前置依赖: 已检测到 Steam 创意工坊版 STS2-RitsuLib" -ForegroundColor White
+    }
     Write-Host "  启动游戏后，在模组列表中勾选【商店大劫案 / Shop Heist】" -ForegroundColor White
-    Write-Host "  和【STS2-RitsuLib】即可畅玩（支持单人 & 多人联机）！" -ForegroundColor White
+    Write-Host "  和【RitsuLib】即可畅玩（支持单人 & 多人联机）！" -ForegroundColor White
     Write-Host "==========================================================" -ForegroundColor Green
 } else {
     Write-Host "编译完成，但未在预期路径检测到产物，请检查输出日志:" -ForegroundColor Yellow

@@ -47,16 +47,17 @@
 
 ### 前置准备
 - 已安装《杀戮尖塔 2》**v0.115.0**（public-beta 0.115.0+）
-- Steam 创意工坊已订阅并安装 **STS2-RitsuLib**（`3747602295`，`v0.6.26+`）
 - [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)（如果没有，运行 `build.bat` 时脚本会提示用 `winget` 一键安装）
+- 前置依赖 **STS2-RitsuLib**：可在 Steam 创意工坊订阅（`3747602295`），若尚未订阅，`build.bat` 也会自动从官方 NuGet 拉取并部署完整版 `STS2-RitsuLib` 到游戏 `mods\STS2-RitsuLib\`，零手动配置！
 
 ### 3 步直接上手
 1. 在 GitHub 页面点击 **Code → Download ZIP** 解压（或 `git clone https://github.com/2573758/STS2-ShopHeist.git`）。
 2. 双击文件夹里的 **`build.bat`**：
-   - 自动通过 Steam 注册表与 `libraryfolders.vdf` 扫描全盘定位《杀戮尖塔 2》与 `STS2-RitsuLib`；
-   - 自动编译 Release 版本并复制到 `<游戏目录>\mods\ShopHeist\`；
+   - 自动通过 Steam 注册表与 `libraryfolders.vdf` 扫描全盘定位《杀戮尖塔 2》目录；
+   - 自动从 NuGet 拉取官方 `STS2.RitsuLib`（编译期全部程序集）；若尚未订阅创意工坊版，会自动部署完整前置到 `<游戏目录>\mods\STS2-RitsuLib\`；
+   - 自动编译 Release 版本并安装到 `<游戏目录>\mods\ShopHeist\`；
    - 如遇任何编译报错，脚本会自动保存 `build_error.log` 并把报错内容复制到剪贴板，方便直接粘贴反馈修复。
-3. 启动游戏，在模组列表中同时勾选 **商店大劫案 / Shop Heist** 与 **STS2-RitsuLib** 即可开玩！
+3. 启动游戏，在模组列表中同时勾选 **商店大劫案 / Shop Heist** 与 **RitsuLib** 即可开玩！
 
 ---
 

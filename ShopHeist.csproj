@@ -4,12 +4,17 @@
 		<ImplicitUsings>true</ImplicitUsings>
 		<LangVersion>13.0</LangVersion>
 		<Nullable>enable</Nullable>
+		<EnableDynamicLoading>true</EnableDynamicLoading>
 		<AssemblyName>ShopHeist</AssemblyName>
 		<RootNamespace>ShopHeist</RootNamespace>
-		<DefaultItemExcludes>packages/**;dist/**</DefaultItemExcludes>
+		<NoWarn>$(NoWarn);MSB3270;CS0436</NoWarn>
+		<DefaultItemExcludes>$(DefaultItemExcludes);packages/**;dist/**;.godot/**</DefaultItemExcludes>
+		<CopyModOnBuild Condition="'$(CopyModOnBuild)' == ''">true</CopyModOnBuild>
+		<!-- 默认不覆盖玩家 Steam 创意工坊版的 RitsuLib；仅在显式传入 -p:RitsuLibDeployDir=... 时由 RitsuLib 官方目标部署本地副本 -->
+		<RitsuLibAutoCopy Condition="'$(RitsuLibAutoCopy)' == '' and '$(RitsuLibDeployDir)' == ''">false</RitsuLibAutoCopy>
 	</PropertyGroup>
 
-	<!-- 自动解析游戏（目标 v0.115.0）与 RitsuLib 路径；也支持通过 Directory.Build.props 或 -p:Sts2Dir=... / -p:RitsuLibDir=... 覆盖 -->
+	<!-- 自动解析游戏目录（目标 v0.115.0）；支持通过 Directory.Build.props 或 -p:Sts2Dir=... 覆盖 -->
 	<PropertyGroup>
 		<Sts2Dir Condition="'$(Sts2Dir)' == ''">$(STS2_DIR)</Sts2Dir>
 		<Sts2Dir Condition="'$(Sts2Dir)' == '' and Exists('C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64\sts2.dll')">C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2Dir>
@@ -24,16 +29,14 @@
 		<Sts2DataDir Condition="'$(Sts2DataDir)' == '' and Exists('$(Sts2Dir)/data_sts2_macos_arm64/sts2.dll')">$(Sts2Dir)/data_sts2_macos_arm64</Sts2DataDir>
 		<Sts2DataDir Condition="'$(Sts2DataDir)' == ''">$(Sts2Dir)/data_sts2_windows_x86_64</Sts2DataDir>
 
-		<!-- RitsuLib 在 STS2 0.115.0 上官方加载 0.114.0 ABI 兼容基线（compat/0.114.0）；若未来新增 compat/0.115.0 也会自动优先识别 -->
-		<RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(RITSULIB_DIR)</RitsuLibDir>
-		<RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.115.0/STS2-RitsuLib.dll')">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.115.0</RitsuLibDir>
-		<RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.114.0/STS2-RitsuLib.dll')">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.114.0</RitsuLibDir>
-		<RitsuLibDir Condition="'$(RitsuLibDir)' == '' and Exists('$(Sts2Dir)/../../workshop/content/2868840/3747602295/STS2-RitsuLib.dll')">$(Sts2Dir)/../../workshop/content/2868840/3747602295</RitsuLibDir>
-		<RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(Sts2Dir)/../../workshop/content/2868840/3747602295/compat/0.114.0</RitsuLibDir>
-
 		<!-- 构建完成后自动复制到游戏 mods 目录；也可以用 -p:ModsOutDir=... 指定到 dist 文件夹 -->
 		<ModsOutDir Condition="'$(ModsOutDir)' == ''">$(Sts2Dir)/mods</ModsOutDir>
 	</PropertyGroup>
+
+	<!-- 官方 NuGet 完整提供 STS2-RitsuLib 编译程序集（含 Shared / Ui / Settings / Runtime / Facade），无需手动定位本地 DLL -->
+	<ItemGroup>
+		<PackageReference Include="STS2.RitsuLib" Version="0.6.27" />
+	</ItemGroup>
 
 	<!-- 将多语言 JSON 直接嵌入 DLL，由 RitsuLib I18N 原生按游戏语言自动加载，无需额外 .pck -->
 	<ItemGroup>
@@ -51,13 +54,13 @@
 			<Private>false</Private>
 		</Reference>
 
-		<Reference Include="STS2-RitsuLib">
-			<HintPath>$(RitsuLibDir)/STS2-RitsuLib.dll</HintPath>
+		<Reference Include="SmartFormat" Condition="Exists('$(Sts2DataDir)/SmartFormat.dll')">
+			<HintPath>$(Sts2DataDir)/SmartFormat.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
 
-		<Reference Include="STS2-RitsuLib.Runtime" Condition="Exists('$(RitsuLibDir)/STS2-RitsuLib.Runtime.dll')">
-			<HintPath>$(RitsuLibDir)/STS2-RitsuLib.Runtime.dll</HintPath>
+		<Reference Include="Steamworks.NET" Condition="Exists('$(Sts2DataDir)/Steamworks.NET.dll')">
+			<HintPath>$(Sts2DataDir)/Steamworks.NET.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
 	</ItemGroup>
@@ -65,14 +68,12 @@
 	<Target Name="CheckGameDependencies" BeforeTargets="ResolveAssemblyReferences">
 		<Error Condition="!Exists('$(Sts2DataDir)/sts2.dll')"
 		       Text="找不到 sts2.dll（当前 Sts2DataDir=$(Sts2DataDir)）。请复制 Directory.Build.props.example 为 Directory.Build.props 并填写 Sts2Dir，或使用 -p:Sts2Dir=&quot;你的游戏目录&quot;。" />
-		<Error Condition="!Exists('$(RitsuLibDir)/STS2-RitsuLib.dll')"
-		       Text="找不到 STS2-RitsuLib.dll（当前 RitsuLibDir=$(RitsuLibDir)）。请在 Steam 创意工坊订阅 STS2-RitsuLib，并用 -p:RitsuLibDir=... 或 Directory.Build.props 指定路径。" />
 	</Target>
 
-	<Target Name="CopyModArtifacts" AfterTargets="PostBuildEvent">
+	<Target Name="CopyModArtifacts" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true' and '$(CopyModOnBuild)' != 'false'">
 		<Message Text="Copying ShopHeist to $(ModsOutDir)/$(MSBuildProjectName)" Importance="high" />
 		<MakeDir Directories="$(ModsOutDir)/$(MSBuildProjectName)" />
 		<Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsOutDir)/$(MSBuildProjectName)" />
-		<Copy SourceFiles="$(MSBuildProjectName).json" DestinationFolder="$(ModsOutDir)/$(MSBuildProjectName)" />
+		<Copy SourceFiles="$(MSBuildProjectDirectory)/$(MSBuildProjectName).json" DestinationFolder="$(ModsOutDir)/$(MSBuildProjectName)" />
 	</Target>
 </Project>

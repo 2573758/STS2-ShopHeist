@@ -2,8 +2,9 @@
 	<PropertyGroup>
 		<!-- 复制本文件为 Directory.Build.props（已加入 .gitignore）并改成你本地的实际路径 -->
 		<Sts2Dir>C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2Dir>
-		<!-- STS2 0.115.0 上 RitsuLib 官方复用 0.114.0 ABI 兼容包（compat\0.114.0） -->
-		<RitsuLibDir>C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\..\..\workshop\content\2868840\3747602295\compat\0.114.0</RitsuLibDir>
+		<!-- STS2-RitsuLib 已通过官方 NuGet 包自动拉取，无需配置本地 RitsuLibDir -->
+		<!-- 可选：若未在 Steam 创意工坊订阅 RitsuLib，可取消下面注释让构建自动部署本地版前置 -->
+		<!-- <RitsuLibDeployDir>$(Sts2Dir)\mods\STS2-RitsuLib</RitsuLibDeployDir> -->
 		<!-- 可选：如果想把编译结果导出到单独目录而不是直接拷进游戏 mods/，取消下面注释 -->
 		<!-- <ModsOutDir>$(MSBuildThisFileDirectory)dist</ModsOutDir> -->
 	</PropertyGroup>

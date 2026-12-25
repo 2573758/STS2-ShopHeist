@@ -9,8 +9,7 @@
 	"has_dll": true,
 	"dependencies": [
 		{
-			"id": "STS2-RitsuLib",
-			"min_version": "0.6.26"
+			"id": "STS2-RitsuLib"
 		}
 	],
 	"affects_gameplay": true
